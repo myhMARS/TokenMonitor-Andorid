@@ -5,8 +5,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tokenmonitor.app.R
 import com.tokenmonitor.app.data.HubPreferences
+import com.tokenmonitor.app.data.LiveRateSample
+import com.tokenmonitor.app.data.LiveRateTracker
+import com.tokenmonitor.app.data.SessionAlertManager
 import com.tokenmonitor.app.data.SubscriptionConflictException
 import com.tokenmonitor.app.data.TokenMonitorRepository
+import com.tokenmonitor.app.data.WidgetSnapshotStore
+import com.tokenmonitor.app.widget.TokenMonitorWidget
 import com.tokenmonitor.app.data.model.DeviceRecord
 import com.tokenmonitor.app.data.model.HubBuild
 import com.tokenmonitor.app.data.model.LimitProvider
@@ -23,9 +28,11 @@ import com.tokenmonitor.app.data.model.HistoryResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class DashboardUiState(
@@ -56,6 +63,7 @@ data class DashboardUiState(
     val projectPages: Map<String, ProjectRollup> = emptyMap(),
     val allTimeProjectRevisions: Map<String, String> = emptyMap(),
     val systemReadings: List<SystemReading> = emptyList(),
+    val liveRate: LiveRateSample? = null,
     val subscriptions: List<SubscriptionRecord> = emptyList(),
     val subscriptionsUpdatedAt: String = "",
     val subscriptionsLoading: Boolean = false,
@@ -74,6 +82,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = TokenMonitorRepository()
 
     private var streamJob: Job? = null
+    private var systemPollJob: Job? = null
+    private val liveRateTracker = LiveRateTracker()
+
+    companion object {
+        const val SYSTEM_TAB_INDEX = 5
+    }
 
     private val _uiState = MutableStateFlow(DashboardUiState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
@@ -118,6 +132,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         _uiState.value = _uiState.value.copy(isConnecting = true, connectionError = null)
+        liveRateTracker.reset()
 
         viewModelScope.launch {
             preferences.saveHubConfig(url, secret)
@@ -142,6 +157,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     loadAllData()
                     _uiState.value = _uiState.value.copy(isRefreshing = false)
                     startSseStream()
+                    if (_uiState.value.selectedTab == SYSTEM_TAB_INDEX) {
+                        updateSystemPolling(SYSTEM_TAB_INDEX)
+                    }
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
@@ -155,6 +173,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun connectAndLoad() {
         _uiState.value = _uiState.value.copy(isConnecting = true, connectionError = null)
+        liveRateTracker.reset()
         val healthResult = repository.health()
         healthResult.fold(
             onSuccess = { health ->
@@ -173,6 +192,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 loadAllData()
                 _uiState.value = _uiState.value.copy(isRefreshing = false)
                 startSseStream()
+                if (_uiState.value.selectedTab == SYSTEM_TAB_INDEX) {
+                    updateSystemPolling(SYSTEM_TAB_INDEX)
+                }
             },
             onFailure = { error ->
                 _uiState.value = _uiState.value.copy(
@@ -181,6 +203,35 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
         )
+    }
+
+    fun selectTab(index: Int) {
+        if (_uiState.value.selectedTab == index) {
+            // Still make sure the poll loop exists after a reconnect.
+            if (index == SYSTEM_TAB_INDEX) updateSystemPolling(index)
+            return
+        }
+        _uiState.value = _uiState.value.copy(selectedTab = index)
+        updateSystemPolling(index)
+    }
+
+    private fun updateSystemPolling(index: Int) {
+        if (index == SYSTEM_TAB_INDEX) {
+            if (systemPollJob?.isActive == true) return
+            systemPollJob = viewModelScope.launch {
+                while (isActive && repository.isConfigured) {
+                    loadSystem()
+                    delay(4_000L)
+                }
+            }
+        } else {
+            systemPollJob?.cancel()
+            systemPollJob = null
+        }
+    }
+
+    fun refreshSystem() {
+        viewModelScope.launch { loadSystem() }
     }
 
     fun refresh() {
@@ -194,6 +245,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     fun disconnect() {
         streamJob?.cancel()
         streamJob = null
+        systemPollJob?.cancel()
+        systemPollJob = null
+        liveRateTracker.reset()
         repository.close()
         _uiState.value = DashboardUiState(
             isConnecting = false,
@@ -393,6 +447,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
         val remoteProjectRevisions = stats.allTimeProjectRevisions.orEmpty()
         val projectRevisionsChanged = remoteProjectRevisions != _uiState.value.allTimeProjectRevisions
+        val liveSample = liveRateTracker.observe(periods?.today)
 
         _uiState.value = _uiState.value.copy(
             today = periods?.today,
@@ -403,11 +458,23 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             staleAfterMs = stats.staleAfterMs,
             periodWindows = stats.periodWindows,
             projectsIncomplete = stats.projectsIncomplete,
-            allTimeProjectRevisions = remoteProjectRevisions
+            allTimeProjectRevisions = remoteProjectRevisions,
+            liveRate = liveSample
         )
 
         if (projectRevisionsChanged) {
             viewModelScope.launch { loadAllTimeProjects(remoteProjectRevisions) }
+        }
+
+        val appContext = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val snapshot = WidgetSnapshotStore.buildFromStats(stats)
+                if (WidgetSnapshotStore.saveIfChanged(appContext, snapshot)) {
+                    TokenMonitorWidget.refreshAll(appContext)
+                }
+                SessionAlertManager.update(appContext, stats)
+            }
         }
 
         val remoteAliasRevision = stats.syncSettingsRevisions?.get("modelAliases")

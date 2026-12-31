@@ -119,6 +119,7 @@ import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -148,7 +149,10 @@ fun DashboardScreen(
     periodWindows: PeriodWindows? = null,
     projectPages: Map<String, ProjectRollup> = emptyMap(),
     systemReadings: List<SystemReading> = emptyList(),
+    liveRate: com.tokenmonitor.app.data.LiveRateSample? = null,
     selectedTab: Int,
+    onTabSelected: (Int) -> Unit = {},
+    onRefreshSystem: () -> Unit = {},
     isRefreshing: Boolean = false,
     deletingDeviceId: String? = null,
     snackbarMessage: String? = null,
@@ -159,6 +163,7 @@ fun DashboardScreen(
     onDeleteSubscription: (String) -> Unit = {},
     onRefreshSubscriptions: () -> Unit = {},
     onClearSnackbar: () -> Unit = {},
+
     onSwitchLanguage: (() -> Unit)? = null,
     importedApiData: String? = null,
     onImportRequest: (() -> Unit)? = null,
@@ -167,9 +172,9 @@ fun DashboardScreen(
 ) {
     val tabResIds = remember {
         listOf(R.string.tab_overview, R.string.tab_quota, R.string.tab_subscriptions,
-            R.string.tab_projects, R.string.tab_devices, R.string.tab_models,
-            R.string.tab_tools, R.string.tab_sessions, R.string.tab_trends,
-            R.string.tab_api_keys)
+            R.string.tab_projects, R.string.tab_devices, R.string.tab_system,
+            R.string.tab_models, R.string.tab_tools, R.string.tab_sessions,
+            R.string.tab_trends, R.string.tab_api_keys)
     }
 
     val apiKeysPage = tabResIds.indexOf(R.string.tab_api_keys)
@@ -215,6 +220,7 @@ fun DashboardScreen(
         if (currentPage != pagerState.currentPage) {
             pagerState.scrollToPage(currentPage)
         }
+        onTabSelected(currentPage)
     }
 
     Scaffold(
@@ -334,7 +340,7 @@ fun DashboardScreen(
                 beyondViewportPageCount = 1
             ) { page ->
                 when (page) {
-                    0 -> OverviewTab(today, month, allTime, deviceCount, hubVersion, hubNow, hubRuntime, hubDeployment, hubBuild, staleAfterMs, periodWindows)
+                    0 -> OverviewTab(today, month, allTime, deviceCount, hubVersion, hubNow, hubRuntime, hubDeployment, hubBuild, staleAfterMs, periodWindows, liveRate)
                     1 -> QuotaTab(limits, today)
                     2 -> SubscriptionsTab(
                         subscriptions = subscriptions,
@@ -346,11 +352,12 @@ fun DashboardScreen(
                     )
                     3 -> ProjectsTab(today, month, allTime, projectsIncomplete, projectPages)
                     4 -> DevicesTab(devices, deletingDeviceId, onDeleteDevice, systemReadings)
-                    5 -> ModelsTab(today, month, allTime)
-                    6 -> ToolsTab(today, month, allTime)
-                    7 -> SessionsTab(sessions)
-                    8 -> TrendsTab(history)
-                    9 -> ApiKeysTab(keyAction = keyAction, onKeyActionHandled = { keyAction = null }, importedData = importedApiData, onExportData = onExportData)
+                    5 -> SystemTab(systemReadings, devices, onRefreshSystem)
+                    6 -> ModelsTab(today, month, allTime)
+                    7 -> ToolsTab(today, month, allTime)
+                    8 -> SessionsTab(sessions)
+                    9 -> TrendsTab(history)
+                    10 -> ApiKeysTab(keyAction = keyAction, onKeyActionHandled = { keyAction = null }, importedData = importedApiData, onExportData = onExportData)
                 }
             }
         }
@@ -369,7 +376,8 @@ fun OverviewTab(
     hubDeployment: String? = null,
     hubBuild: HubBuild? = null,
     staleAfterMs: Long? = null,
-    periodWindows: PeriodWindows? = null
+    periodWindows: PeriodWindows? = null,
+    liveRate: com.tokenmonitor.app.data.LiveRateSample? = null
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         TabSummary(
@@ -387,6 +395,7 @@ fun OverviewTab(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item { LiveVelocityCard(liveRate) }
             item { PeriodCard(stringResource(R.string.period_today), today, MaterialTheme.colorScheme.primary) }
             item { PeriodCard(stringResource(R.string.period_month), month, MaterialTheme.colorScheme.tertiary) }
             item { PeriodCard(stringResource(R.string.period_all_time), allTime, MaterialTheme.colorScheme.secondary) }
@@ -425,6 +434,94 @@ fun OverviewTab(
                                     )
                                 }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveVelocityCard(sample: com.tokenmonitor.app.data.LiveRateSample?) {
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(sample) {
+        if (sample != null) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                if (nowMs >= sample.expiresAtMs) break
+                delay(500)
+            }
+        }
+    }
+    val live = sample != null && nowMs < sample.expiresAtMs
+    val statusText = when {
+        sample == null -> stringResource(R.string.live_velocity_status_waiting)
+        live -> stringResource(R.string.live_velocity_status_live)
+        else -> stringResource(R.string.live_velocity_status_idle)
+    }
+    val statusColor = when {
+        sample == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        live -> Color(0xFF4CAF50)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(stringResource(R.string.live_velocity_title), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = statusColor
+                )
+            }
+            if (sample == null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    stringResource(R.string.live_velocity_waiting_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        stringResource(R.string.live_velocity_speed_format, sample.speedTokPerSec),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        stringResource(R.string.live_velocity_burn_format, sample.burnTokPerMin),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
+                sample.models.take(4).forEach { model ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            ModelAliasRegistry.label(model.model),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            stringResource(R.string.live_velocity_speed_format, model.speedTokPerSec),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -1298,6 +1395,146 @@ fun DevicesTab(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun SystemTab(
+    systemReadings: List<SystemReading>,
+    devices: List<DeviceRecord>,
+    onRefresh: () -> Unit
+) {
+    val deviceNames = remember(devices) {
+        devices.associate { it.deviceId to deviceDisplayName(it) }
+    }
+    if (systemReadings.isEmpty()) {
+        EmptyTabState(
+            icon = Icons.Default.Storage,
+            title = stringResource(R.string.system_no_data),
+            hint = stringResource(R.string.system_no_data_hint)
+        )
+        return
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabSummaryRow(
+            text = stringResource(R.string.system_summary_format, systemReadings.size),
+            trailing = {
+                IconButton(onClick = onRefresh) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.system_refresh)
+                    )
+                }
+            }
+        )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(systemReadings.sortedByDescending { it.cpu ?: 0.0 }, key = { it.deviceId }) { reading ->
+                SystemDeviceCard(
+                    reading = reading,
+                    deviceName = deviceNames[reading.deviceId] ?: reading.deviceId
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemDeviceCard(reading: SystemReading, deviceName: String) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    deviceName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (reading.ageMs > 0) {
+                    Text(
+                        stringResource(R.string.system_age_format, reading.ageMs / 1000),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            reading.cpu?.let { cpu ->
+                val ratio = (cpu / 100.0).coerceIn(0.0, 1.0)
+                Spacer(modifier = Modifier.height(10.dp))
+                SystemMetricBar(stringResource(R.string.system_cpu_format, cpu), ratio)
+            }
+            val total = reading.total
+            val ram = reading.ram
+            if (total != null && ram != null && total > 0) {
+                val ratio = (ram / total).coerceIn(0.0, 1.0)
+                Spacer(modifier = Modifier.height(10.dp))
+                SystemMetricBar(
+                    stringResource(R.string.system_ram_format, formatBytes(ram), formatBytes(total), ratio * 100),
+                    ratio
+                )
+            }
+            reading.gpu?.let { gpu ->
+                val ratio = (gpu / 100.0).coerceIn(0.0, 1.0)
+                Spacer(modifier = Modifier.height(10.dp))
+                SystemMetricBar(stringResource(R.string.system_gpu_format, gpu), ratio)
+            }
+            val networkParts = buildList {
+                reading.rx?.let { add("↓ ${formatByteRate(it)}") }
+                reading.tx?.let { add("↑ ${formatByteRate(it)}") }
+            }
+            if (networkParts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(stringResource(R.string.devices_system_network), style = MaterialTheme.typography.bodySmall)
+                    Text(networkParts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                }
+            }
+            if (reading.read != null || reading.write != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(stringResource(R.string.devices_system_disk), style = MaterialTheme.typography.bodySmall)
+                    val text = buildList {
+                        reading.read?.let { add("R ${formatByteRate(it)}") }
+                        reading.write?.let { add("W ${formatByteRate(it)}") }
+                    }.joinToString(" · ")
+                    Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemMetricBar(label: String, ratio: Double) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        ProgressBar(
+            ratio = ratio.toFloat(),
+            color = ratioColor(ratio),
+            modifier = Modifier.fillMaxWidth().height(8.dp)
+        )
     }
 }
 

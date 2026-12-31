@@ -29,6 +29,8 @@ import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -172,24 +174,105 @@ class TokenMonitorApi(
             httpClient.prepareRequest("$baseUrl/api/stats/stream") {
                 method = HttpMethod.Get
                 addAuth(this)
-                // v3 lets the hub send lightweight freshness frames instead of a
-                // full stats snapshot for timestamp-only ingests. Older hubs
-                // ignore the header and keep sending complete stats frames.
-                header("x-token-monitor-stream", "3")
+                // v4 adds revisioned RFC 6902 delta frames on top of freshness
+                // frames. Older hubs ignore the header and keep sending complete
+                // stats frames, which the client still accepts.
+                header("x-token-monitor-stream", "4")
                 header("Accept", "text/event-stream")
             }.execute { response ->
                 val channel = response.bodyAsChannel()
                 var eventType = ""
-                while (!channel.isClosedForRead) {
+                var baseline: JsonObject? = null
+                var currentRevision: Int? = null
+                var chainBroken = false
+                while (!channel.isClosedForRead && !chainBroken) {
                     val line = channel.readUTF8Line() ?: break
                     when {
                         line.startsWith("event: ") -> eventType = line.removePrefix("event: ").trim()
                         line.startsWith("data: ") -> {
                             val data = line.removePrefix("data: ")
-                            try {
-                                val event = json.decodeFromString<SseStatsEvent>(data)
-                                emit(if (event.type.isBlank()) event.copy(type = eventType) else event)
+                            val root = try {
+                                json.parseToJsonElement(data).jsonObject
                             } catch (_: Exception) {
+                                null
+                            } ?: continue
+                            val type = root["type"]?.jsonPrimitive?.contentOrNull
+                                ?.takeIf { it.isNotBlank() } ?: eventType
+                            when (type) {
+                                "delta" -> {
+                                    val base = root["baseRevision"]?.jsonPrimitive?.intOrNull
+                                    val next = root["revision"]?.jsonPrimitive?.intOrNull
+                                    val patch = root["patch"] as? JsonArray
+                                    val current = baseline
+                                    if (current == null || patch == null || base == null || next == null ||
+                                        currentRevision == null || base != currentRevision ||
+                                        next != currentRevision + 1
+                                    ) {
+                                        // An out-of-order or unbaselined delta cannot be
+                                        // applied; end the stream so the caller reconnects
+                                        // and receives a fresh snapshot.
+                                        chainBroken = true
+                                    } else {
+                                        val patched = applyJsonPatch(current, patch)
+                                        val stats = patched?.let {
+                                            try {
+                                                json.decodeFromJsonElement(StatsResponse.serializer(), it)
+                                            } catch (_: Exception) {
+                                                null
+                                            }
+                                        }
+                                        if (patched == null || stats == null) {
+                                            chainBroken = true
+                                        } else {
+                                            baseline = patched
+                                            currentRevision = next
+                                            emit(
+                                                SseStatsEvent(
+                                                    type = "stats",
+                                                    reason = root["reason"]?.jsonPrimitive?.contentOrNull ?: "",
+                                                    stats = stats,
+                                                    at = root["at"]?.jsonPrimitive?.contentOrNull
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                                "freshness" -> {
+                                    val base = root["baseRevision"]?.jsonPrimitive?.intOrNull
+                                    val next = root["revision"]?.jsonPrimitive?.intOrNull
+                                    if (base != null && next != null) {
+                                        if (currentRevision == null || base != currentRevision ||
+                                            next != currentRevision + 1
+                                        ) {
+                                            chainBroken = true
+                                        } else {
+                                            currentRevision = next
+                                        }
+                                    }
+                                    if (!chainBroken) {
+                                        try {
+                                            val event = json.decodeFromJsonElement(SseStatsEvent.serializer(), root)
+                                            emit(
+                                                if (event.type.isBlank()) event.copy(type = "freshness")
+                                                else event
+                                            )
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    val revision = root["revision"]?.jsonPrimitive?.intOrNull
+                                    val statsElement = root["stats"] as? JsonObject
+                                    if (statsElement != null) {
+                                        baseline = statsElement
+                                        currentRevision = revision
+                                    }
+                                    try {
+                                        val event = json.decodeFromJsonElement(SseStatsEvent.serializer(), root)
+                                        emit(if (event.type.isBlank()) event.copy(type = type) else event)
+                                    } catch (_: Exception) {
+                                    }
+                                }
                             }
                         }
                         line.isBlank() -> eventType = ""

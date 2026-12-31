@@ -420,4 +420,42 @@
     <!-- 订阅 v2 -->
     <string name="subscriptions_topup_credit_format">到账 %s</string>
     <string name="subscriptions_periods_title">套餐历史</string>
+    <!-- 系统页 -->
+    <string name="tab_system">系统</string>
+    <string name="system_no_data">暂无系统实时读数</string>
+    <string name="system_no_data_hint">在一台设备上开启系统监控并共享到 Hub 后，可在此查看 CPU、内存、GPU、网络和磁盘读数。</string>
+    <string name="system_summary_format">%d 台设备正在上报</string>
+    <string name="system_refresh">刷新系统</string>
+    <string name="system_cpu_format">CPU %.0f%%</string>
+    <string name="system_ram_format">%1$s / %2$s (%3$.0f%%)</string>
+    <string name="system_gpu_format">GPU %.0f%%</string>
+    <string name="system_network_format">↓ %1$s · ↑ %2$s</string>
+    <string name="system_disk_format">读 %1$s · 写 %2$s</string>
+    <string name="system_age_format">%d 秒前测量</string>
+    <!-- 实时速度 -->
+    <string name="live_velocity_title">实时速度</string>
+    <string name="live_velocity_status_live">实时</string>
+    <string name="live_velocity_status_idle">空闲</string>
+    <string name="live_velocity_status_waiting">等待中</string>
+    <string name="live_velocity_waiting_hint">等待实时用量数据…</string>
+    <string name="live_velocity_speed_format">%.1f tok/s</string>
+    <string name="live_velocity_burn_format">%.0f tok/min</string>
+    <!-- 小组件 -->
+    <string name="widget_name">Token Monitor</string>
+    <string name="widget_description">今日 Token、费用、剩余配额和实时会话。</string>
+    <string name="widget_open_to_connect">打开 Token Monitor 以连接</string>
+    <string name="widget_tokens_today">今日 Token</string>
+    <string name="widget_today_label">今日 %s</string>
+    <string name="widget_quota_format">%1$s · 剩余 %2$.0f%%</string>
+    <string name="widget_no_quota">暂无配额数据</string>
+    <string name="widget_updated_format">更新于 %s</string>
+    <string name="widget_waiting_count">%d 等待输入</string>
+    <string name="widget_running_count">%d 运行中</string>
+    <!-- 会话通知 -->
+    <string name="notification_channel_session">会话状态</string>
+    <string name="notification_channel_session_desc">AI 会话开始等待输入或结束时的提醒</string>
+    <string name="notification_session_waiting_title">会话等待输入</string>
+    <string name="notification_session_waiting_text">%1$s（%2$s）正在等待你的输入</string>
+    <string name="notification_session_finished_title">会话已完成</string>
+    <string name="notification_session_finished_text">%1$s（%2$s）已结束运行</string>
 </resources>

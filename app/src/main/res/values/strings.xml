@@ -420,4 +420,42 @@
     <!-- Subscriptions v2 -->
     <string name="subscriptions_topup_credit_format">Credit %s</string>
     <string name="subscriptions_periods_title">Plan History</string>
+    <!-- System tab -->
+    <string name="tab_system">System</string>
+    <string name="system_no_data">No live system readings</string>
+    <string name="system_no_data_hint">Enable System monitoring and Hub sharing on a device to see CPU, memory, GPU, network and disk live.</string>
+    <string name="system_summary_format">%d devices reporting</string>
+    <string name="system_refresh">Refresh system</string>
+    <string name="system_cpu_format">CPU %.0f%%</string>
+    <string name="system_ram_format">%1$s / %2$s (%3$.0f%%)</string>
+    <string name="system_gpu_format">GPU %.0f%%</string>
+    <string name="system_network_format">↓ %1$s · ↑ %2$s</string>
+    <string name="system_disk_format">Read %1$s · Write %2$s</string>
+    <string name="system_age_format">Measured %ds ago</string>
+    <!-- Live Velocity -->
+    <string name="live_velocity_title">Live Velocity</string>
+    <string name="live_velocity_status_live">Live</string>
+    <string name="live_velocity_status_idle">Idle</string>
+    <string name="live_velocity_status_waiting">Waiting</string>
+    <string name="live_velocity_waiting_hint">Waiting for live usage…</string>
+    <string name="live_velocity_speed_format">%.1f tok/s</string>
+    <string name="live_velocity_burn_format">%.0f tok/min</string>
+    <!-- Widget -->
+    <string name="widget_name">Token Monitor</string>
+    <string name="widget_description">Today\'s tokens, cost, remaining quota and live sessions.</string>
+    <string name="widget_open_to_connect">Open Token Monitor to connect</string>
+    <string name="widget_tokens_today">Tokens today</string>
+    <string name="widget_today_label">Today %s</string>
+    <string name="widget_quota_format">%1$s · %2$.0f%% left</string>
+    <string name="widget_no_quota">No quota data</string>
+    <string name="widget_updated_format">Updated %s</string>
+    <string name="widget_waiting_count">%d waiting</string>
+    <string name="widget_running_count">%d running</string>
+    <!-- Session notifications -->
+    <string name="notification_channel_session">Session status</string>
+    <string name="notification_channel_session_desc">Alerts when an AI session starts waiting for input or finishes</string>
+    <string name="notification_session_waiting_title">Session waiting for input</string>
+    <string name="notification_session_waiting_text">%1$s (%2$s) is waiting for your input</string>
+    <string name="notification_session_finished_title">Session finished</string>
+    <string name="notification_session_finished_text">%1$s (%2$s) stopped running</string>
 </resources>
