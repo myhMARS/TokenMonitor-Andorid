@@ -3,6 +3,7 @@ package com.tokenmonitor.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tokenmonitor.app.BuildConfig
 import com.tokenmonitor.app.R
 import com.tokenmonitor.app.data.HubPreferences
 import com.tokenmonitor.app.data.LiveRateSample
@@ -10,6 +11,8 @@ import com.tokenmonitor.app.data.LiveRateTracker
 import com.tokenmonitor.app.data.SessionAlertManager
 import com.tokenmonitor.app.data.SubscriptionConflictException
 import com.tokenmonitor.app.data.TokenMonitorRepository
+import com.tokenmonitor.app.data.UpdateCheckResult
+import com.tokenmonitor.app.data.UpdateChecker
 import com.tokenmonitor.app.data.WidgetSnapshotStore
 import com.tokenmonitor.app.widget.TokenMonitorWidget
 import com.tokenmonitor.app.data.model.DeviceRecord
@@ -64,6 +67,8 @@ data class DashboardUiState(
     val allTimeProjectRevisions: Map<String, String> = emptyMap(),
     val systemReadings: List<SystemReading> = emptyList(),
     val liveRate: LiveRateSample? = null,
+    val isCheckingUpdate: Boolean = false,
+    val updateResult: UpdateCheckResult? = null,
     val subscriptions: List<SubscriptionRecord> = emptyList(),
     val subscriptionsUpdatedAt: String = "",
     val subscriptionsLoading: Boolean = false,
@@ -232,6 +237,30 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshSystem() {
         viewModelScope.launch { loadSystem() }
+    }
+
+    fun checkForUpdates() {
+        if (_uiState.value.isCheckingUpdate) return
+        _uiState.value = _uiState.value.copy(isCheckingUpdate = true, updateResult = null)
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = BuildConfig.VERSION_NAME
+            val result = try {
+                UpdateChecker.check(current)
+            } catch (error: Exception) {
+                UpdateCheckResult(
+                    currentVersion = current,
+                    error = error.message ?: error.javaClass.simpleName
+                )
+            }
+            _uiState.value = _uiState.value.copy(
+                isCheckingUpdate = false,
+                updateResult = result
+            )
+        }
+    }
+
+    fun clearUpdateResult() {
+        _uiState.value = _uiState.value.copy(updateResult = null)
     }
 
     fun refresh() {

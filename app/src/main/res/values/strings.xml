@@ -35,7 +35,18 @@
     <string name="action_disconnect">Disconnect</string>
     <string name="menu_more">More</string>
     <string name="menu_refresh">Refresh</string>
+    <string name="menu_check_updates">Check for updates</string>
     <string name="menu_language">Language</string>
+    <!-- Update check -->
+    <string name="update_checking_title">Checking for updates</string>
+    <string name="update_checking">Looking up the latest release…</string>
+    <string name="update_available_title">Update available</string>
+    <string name="update_up_to_date_title">Up to date</string>
+    <string name="update_failed_title">Update check failed</string>
+    <string name="update_available_message">Version %1$s is available. You are on %2$s.</string>
+    <string name="update_up_to_date_message">You are running the latest version (%s).</string>
+    <string name="update_failed_format">Could not check for updates: %s</string>
+    <string name="update_download">Download</string>
 
     <!-- Overview -->
     <string name="period_today">Today</string>
@@ -442,15 +453,34 @@
     <string name="live_velocity_burn_format">%.0f tok/min</string>
     <!-- Widget -->
     <string name="widget_name">Token Monitor</string>
-    <string name="widget_description">Today\'s tokens, cost, remaining quota and live sessions.</string>
+    <string name="widget_name_standard">Token Monitor · Standard</string>
+    <string name="widget_name_compact">Token Monitor · Compact</string>
+    <string name="widget_name_quota">Token Monitor · Quota</string>
+    <string name="widget_name_sessions">Token Monitor · Sessions</string>
+    <string name="widget_description">Today\'s tokens, cost, nearest quota, live sessions and average speed.</string>
+    <string name="widget_description_compact">Today\'s tokens and cost in a compact card.</string>
+    <string name="widget_description_quota">The three tightest AI quota windows with reset times.</string>
+    <string name="widget_description_sessions">Today\'s usage summary and live waiting/running sessions.</string>
     <string name="widget_open_to_connect">Open Token Monitor to connect</string>
+    <string name="widget_compact_title">Token Monitor</string>
     <string name="widget_tokens_today">Tokens today</string>
+    <string name="widget_cost_today">Cost today</string>
     <string name="widget_today_label">Today %s</string>
+    <string name="widget_quota_title">Quota</string>
+    <string name="widget_sessions_title">Sessions</string>
     <string name="widget_quota_format">%1$s · %2$.0f%% left</string>
+    <string name="widget_percent_left">%1$.0f%% left</string>
     <string name="widget_no_quota">No quota data</string>
+    <string name="widget_reset_in_format">Resets in %s</string>
     <string name="widget_updated_format">Updated %s</string>
+    <string name="widget_avg_speed_format">Avg %s</string>
+    <string name="widget_speed_format">%.1f tok/s</string>
     <string name="widget_waiting_count">%d waiting</string>
     <string name="widget_running_count">%d running</string>
+    <string name="widget_no_sessions">No active sessions</string>
+    <string name="widget_session_waiting">Waiting</string>
+    <string name="widget_session_running">Running</string>
+    <string name="widget_sessions_summary_format">%1$s tokens · %2$s today</string>
     <!-- Session notifications -->
     <string name="notification_channel_session">Session status</string>
     <string name="notification_channel_session_desc">Alerts when an AI session starts waiting for input or finishes</string>

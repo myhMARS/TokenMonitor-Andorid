@@ -2,6 +2,8 @@
 
 package com.tokenmonitor.app.ui.screen
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -55,6 +57,7 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -111,6 +114,7 @@ import com.tokenmonitor.app.data.model.UsageSummary
 import com.tokenmonitor.app.data.model.SessionInfo
 import com.tokenmonitor.app.data.model.SubscriptionRecord
 import com.tokenmonitor.app.data.model.SystemReading
+import com.tokenmonitor.app.data.UpdateCheckResult
 import com.tokenmonitor.app.data.model.UsagePeriod
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -153,6 +157,10 @@ fun DashboardScreen(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit = {},
     onRefreshSystem: () -> Unit = {},
+    isCheckingUpdate: Boolean = false,
+    updateResult: UpdateCheckResult? = null,
+    onCheckForUpdates: (() -> Unit)? = null,
+    onDismissUpdateResult: () -> Unit = {},
     isRefreshing: Boolean = false,
     deletingDeviceId: String? = null,
     snackbarMessage: String? = null,
@@ -199,6 +207,7 @@ fun DashboardScreen(
 
     // Pre-resolve dropdown strings so popup doesn't depend on LocalContext
     val menuRefresh = stringResource(R.string.menu_refresh)
+    val menuCheckUpdates = stringResource(R.string.menu_check_updates)
     val menuLanguage = stringResource(R.string.menu_language)
     val menuAddKey = stringResource(R.string.apikeys_add_btn)
     val menuImport = stringResource(R.string.apikeys_import_btn)
@@ -276,6 +285,14 @@ fun DashboardScreen(
                                 leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 modifier = Modifier.height(40.dp)
                             )
+                            onCheckForUpdates?.let { checkUpdates ->
+                                DropdownMenuItem(
+                                    text = { Text(menuCheckUpdates) },
+                                    onClick = { keyMenuExpanded = false; checkUpdates() },
+                                    leadingIcon = { Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    modifier = Modifier.height(40.dp)
+                                )
+                            }
                             onSwitchLanguage?.let { onLang ->
                                 DropdownMenuItem(
                                     text = { Text(menuLanguage) },
@@ -361,6 +378,89 @@ fun DashboardScreen(
                 }
             }
         }
+    }
+
+    if (isCheckingUpdate) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.update_checking_title)) },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(stringResource(R.string.update_checking))
+                }
+            },
+            confirmButton = {}
+        )
+    }
+    updateResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = onDismissUpdateResult,
+            title = {
+                Text(
+                    stringResource(
+                        when {
+                            result.error != null -> R.string.update_failed_title
+                            result.hasUpdate -> R.string.update_available_title
+                            else -> R.string.update_up_to_date_title
+                        }
+                    )
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    when {
+                        result.error != null -> Text(
+                            stringResource(R.string.update_failed_format, result.error)
+                        )
+                        result.hasUpdate -> {
+                            Text(
+                                stringResource(
+                                    R.string.update_available_message,
+                                    result.latestVersion.ifBlank { result.releaseName },
+                                    result.currentVersion
+                                )
+                            )
+                            if (result.releaseName.isNotBlank()) {
+                                Text(result.releaseName, style = MaterialTheme.typography.titleSmall)
+                            }
+                            if (result.releaseNotes.isNotBlank()) {
+                                Text(
+                                    result.releaseNotes.trim().take(1600),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        else -> Text(
+                            stringResource(R.string.update_up_to_date_message, result.currentVersion)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (result.error == null && result.hasUpdate) {
+                    val context = LocalContext.current
+                    TextButton(onClick = {
+                        val url = result.apkUrl ?: result.releaseUrl
+                        if (url.isNotBlank()) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        }
+                    }) { Text(stringResource(R.string.update_download)) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissUpdateResult) {
+                    Text(stringResource(R.string.session_close))
+                }
+            }
+        )
     }
 }
 

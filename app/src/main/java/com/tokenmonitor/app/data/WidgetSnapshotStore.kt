@@ -6,6 +6,22 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
+data class WidgetQuota(
+    val provider: String = "",
+    val label: String? = null,
+    val remainingPercent: Double = 100.0,
+    val resetsAt: String? = null
+)
+
+@Serializable
+data class WidgetSession(
+    val key: String = "",
+    val title: String = "",
+    val client: String = "",
+    val status: String = "running"
+)
+
+@Serializable
 data class WidgetSnapshot(
     val todayTokens: Long = 0,
     val todayCost: Double = 0.0,
@@ -16,7 +32,14 @@ data class WidgetSnapshot(
     val runningSessions: Int = 0,
     val waitingSessions: Int = 0,
     val updatedAt: String? = null,
-    val connected: Boolean = true
+    val connected: Boolean = true,
+    val quotas: List<WidgetQuota> = emptyList(),
+    val sessions: List<WidgetSession> = emptyList(),
+    val topTool: String? = null,
+    val topToolTokens: Long = 0,
+    val topModel: String? = null,
+    val topModelTokens: Long = 0,
+    val avgSpeedTokPerSec: Double? = null
 )
 
 object WidgetSnapshotStore {
@@ -47,11 +70,24 @@ object WidgetSnapshotStore {
     fun buildFromStats(stats: StatsResponse, now: java.time.Instant = java.time.Instant.now()): WidgetSnapshot {
         val today = stats.periods?.today
         val statuses = SessionStatusClassifier.classify(stats, now)
-        val closest = closestQuota(stats)
+        val quotas = rankedQuotas(stats)
+        val closest = quotas.firstOrNull()
         val latestDeviceUpdatedAt = stats.devices
             ?.mapNotNull { it.updatedAt?.takeIf { value -> value.isNotBlank() } }
             ?.maxOrNull()
             ?: now.toString()
+        val topToolEntry = today?.clients.orEmpty().maxByOrNull { it.value }
+        val topModelEntry = today?.models.orEmpty().maxByOrNull { it.value }
+        val speed = if (today != null && today.capabilities?.throughput != false &&
+            today.timedDurationMs > 0 && today.timedOutputTokens > 0
+        ) {
+            today.timedOutputTokens * 1000.0 / today.timedDurationMs
+        } else null
+        val activeSessions = statuses
+            .filter { it.status != SessionLiveStatus.IDLE }
+            .sortedBy { if (it.status == SessionLiveStatus.WAITING) 0 else 1 }
+            .take(4)
+            .map { WidgetSession(it.key, it.title, it.client, it.status.wire) }
         return WidgetSnapshot(
             todayTokens = today?.totalTokens ?: 0L,
             todayCost = today?.costUsd ?: 0.0,
@@ -62,19 +98,19 @@ object WidgetSnapshotStore {
             runningSessions = statuses.count { it.status == SessionLiveStatus.RUNNING },
             waitingSessions = statuses.count { it.status == SessionLiveStatus.WAITING },
             updatedAt = latestDeviceUpdatedAt,
-            connected = true
+            connected = true,
+            quotas = quotas.take(3),
+            sessions = activeSessions,
+            topTool = topToolEntry?.key,
+            topToolTokens = topToolEntry?.value ?: 0L,
+            topModel = topModelEntry?.key,
+            topModelTokens = topModelEntry?.value ?: 0L,
+            avgSpeedTokPerSec = speed
         )
     }
 
-    private data class QuotaPick(
-        val provider: String,
-        val label: String?,
-        val remainingPercent: Double,
-        val resetsAt: String?
-    )
-
-    private fun closestQuota(stats: StatsResponse): QuotaPick? {
-        var best: QuotaPick? = null
+    private fun rankedQuotas(stats: StatsResponse): List<WidgetQuota> {
+        val quotas = mutableListOf<WidgetQuota>()
         for (provider in stats.limits?.providers.orEmpty()) {
             for (window in provider.windows.orEmpty()) {
                 val remaining = when {
@@ -84,16 +120,14 @@ object WidgetSnapshotStore {
                         (1.0 - window.used / window.limit) * 100.0
                     else -> null
                 } ?: continue
-                if (best == null || remaining < best.remainingPercent) {
-                    best = QuotaPick(
-                        provider = provider.provider,
-                        label = window.label?.takeIf { it.isNotBlank() },
-                        remainingPercent = remaining.coerceIn(0.0, 100.0),
-                        resetsAt = window.resetsAt
-                    )
-                }
+                quotas += WidgetQuota(
+                    provider = provider.provider,
+                    label = window.label?.takeIf { it.isNotBlank() },
+                    remainingPercent = remaining.coerceIn(0.0, 100.0),
+                    resetsAt = window.resetsAt
+                )
             }
         }
-        return best
+        return quotas.sortedBy { it.remainingPercent }
     }
 }
