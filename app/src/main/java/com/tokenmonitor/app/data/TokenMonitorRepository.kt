@@ -4,10 +4,12 @@ import com.tokenmonitor.app.data.model.DevicesResponse
 import com.tokenmonitor.app.data.model.HealthResponse
 import com.tokenmonitor.app.data.model.HistoryResponse
 import com.tokenmonitor.app.data.model.ModelAliasesResponse
+import com.tokenmonitor.app.data.model.ProjectRollup
 import com.tokenmonitor.app.data.model.SseStatsEvent
 import com.tokenmonitor.app.data.model.StatsResponse
 import com.tokenmonitor.app.data.model.SubscriptionsResponse
 import com.tokenmonitor.app.data.model.SubscriptionsWriteRequest
+import com.tokenmonitor.app.data.model.SystemResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -32,6 +34,14 @@ class TokenMonitorRepository {
 
     suspend fun getDevices(): Result<DevicesResponse> {
         return api?.getDevices() ?: Result.failure(IllegalStateException("Not configured"))
+    }
+
+    suspend fun getSystem(): Result<SystemResponse> {
+        return api?.getSystem() ?: Result.failure(IllegalStateException("Not configured"))
+    }
+
+    suspend fun getAllTimeProjects(deviceId: String): Result<Map<String, ProjectRollup>> {
+        return api?.getAllTimeProjects(deviceId) ?: Result.failure(IllegalStateException("Not configured"))
     }
 
     suspend fun getHistory(): Result<HistoryResponse> {

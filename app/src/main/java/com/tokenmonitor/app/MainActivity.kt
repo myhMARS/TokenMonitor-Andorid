@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tokenmonitor.app.data.LocaleManager
 import com.tokenmonitor.app.ui.DashboardViewModel
+import com.tokenmonitor.app.ui.screen.ApiKeysManagerScreen
 import com.tokenmonitor.app.ui.screen.DashboardScreen
 import com.tokenmonitor.app.ui.screen.SetupScreen
 import com.tokenmonitor.app.ui.theme.TokenMointorTheme
@@ -61,6 +62,8 @@ fun TokenMonitorApp(
     // API key import/export (must be at this level for ActivityResultRegistryOwner)
     var importedApiData by remember { mutableStateOf<String?>(null) }
     var pendingExportData by remember { mutableStateOf<String?>(null) }
+    // API keys are local data, so they can be managed without a hub connection.
+    var showApiKeysManager by remember { mutableStateOf(false) }
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { appCtx.contentResolver.openInputStream(it)?.use { s -> importedApiData = s.bufferedReader().readText() } }
@@ -92,7 +95,14 @@ fun TokenMonitorApp(
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalContext provides wrappedCtx
     ) {
-        if (!uiState.isConnected) {
+        if (showApiKeysManager) {
+            ApiKeysManagerScreen(
+                onBack = { showApiKeysManager = false },
+                importedData = importedApiData,
+                onImportRequest = { importLauncher.launch(arrayOf("application/json")) },
+                onExportData = { data -> pendingExportData = data; exportLauncher.launch("api_keys.json") }
+            )
+        } else if (!uiState.isConnected) {
             SetupScreen(
                 hubUrl = uiState.hubUrl,
                 hubSecret = uiState.hubSecret,
@@ -106,7 +116,8 @@ fun TokenMonitorApp(
                     } else {
                         viewModel.connect()
                     }
-                }
+                },
+                onManageApiKeys = { showApiKeysManager = true }
             )
         } else {
             DashboardScreen(
@@ -129,9 +140,12 @@ fun TokenMonitorApp(
                 hubNow = uiState.hubNow,
                 hubRole = uiState.hubRole,
                 hubRuntime = uiState.hubRuntime,
+                hubDeployment = uiState.hubDeployment,
                 hubBuild = uiState.hubBuild,
                 staleAfterMs = uiState.staleAfterMs,
                 periodWindows = uiState.periodWindows,
+                projectPages = uiState.projectPages,
+                systemReadings = uiState.systemReadings,
                 selectedTab = uiState.selectedTab,
                 isRefreshing = uiState.isRefreshing,
                 deletingDeviceId = uiState.deletingDeviceId,

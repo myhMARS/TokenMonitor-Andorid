@@ -240,27 +240,31 @@ private fun SubscriptionCard(
     val isTopUp = record.kind == "topup"
     val renewal = if (isTopUp) null else nextRenewalDate(record, LocalDate.now())
     val topUps = record.topUps.orEmpty()
+    val displayName = record.customName?.takeIf { it.isNotBlank() } ?: providerLabel(record.provider)
+    val avatarColor = parseCustomColor(record.customColor) ?: toolColor(record.provider)
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ToolAvatar(
                     tool = record.provider,
-                    label = providerLabel(record.provider),
-                    color = toolColor(record.provider),
+                    label = displayName,
+                    color = avatarColor,
                     size = 28.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        providerLabel(record.provider),
+                        displayName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     val subtitle = listOfNotNull(
                         record.planName.takeIf { it.isNotBlank() },
-                        record.binding?.accountEmail?.takeIf { it.isNotBlank() }
-                    ).joinToString(" · ")
+                        record.binding?.profileName?.takeIf { it.isNotBlank() },
+                        record.binding?.accountEmail?.takeIf { it.isNotBlank() },
+                        record.customAccountName?.takeIf { it.isNotBlank() }
+                    ).distinct().joinToString(" · ")
                     if (subtitle.isNotBlank()) {
                         Text(
                             subtitle,
@@ -344,7 +348,19 @@ private fun SubscriptionCard(
                 topUps.take(6).forEach { topUp ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(topUp.date, style = MaterialTheme.typography.bodySmall)
-                        Text(formatMinor(topUp.amountMinor, record.currency), style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(formatMinor(topUp.amountMinor, record.currency), style = MaterialTheme.typography.bodySmall)
+                            topUp.creditAmountMinor?.let { credit ->
+                                Text(
+                                    stringResource(
+                                        R.string.subscriptions_topup_credit_format,
+                                        formatMinor(credit, topUp.creditCurrency ?: record.currency)
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -358,6 +374,51 @@ private fun SubscriptionCard(
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            val periods = record.periods.orEmpty()
+            if (!isTopUp && periods.size > 1) {
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.subscriptions_periods_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                periods.reversed().forEach { period ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                period.planName.ifBlank { stringResource(R.string.subscriptions_plan) },
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val range = buildString {
+                                append(period.startDate)
+                                period.endDate?.takeIf { it.isNotBlank() }?.let { append(" → ").append(it) }
+                            }
+                            if (range.isNotBlank()) {
+                                Text(
+                                    range,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Text(
+                            formatMinor(period.amountMinor, period.currency),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
 
@@ -413,7 +474,10 @@ private fun SubscriptionDialog(
     var intervalMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val currencies = listOf("USD", "HKD", "CNY", "TWD")
+    val currencies = listOf(
+        "USD", "AUD", "BRL", "CAD", "CHF", "CNY", "EUR", "GBP",
+        "HKD", "INR", "JPY", "KRW", "SGD", "TRY", "TWD"
+    )
     val invalidAmount = stringResource(R.string.subscriptions_invalid_amount)
     val invalidDate = stringResource(R.string.subscriptions_invalid_date)
     val providerRequired = stringResource(R.string.subscriptions_provider_required)
@@ -550,17 +614,35 @@ private fun SubscriptionDialog(
                     return@TextButton
                 }
                 val base = initial ?: SubscriptionRecord(id = newSubscriptionId(), kind = "subscription")
-                onSave(
-                    base.copy(
-                        provider = provider.trim().lowercase(Locale.US),
-                        planName = planName.trim(),
+                val count = intervalCount.toIntOrNull()?.coerceIn(1, 24) ?: 1
+                val trimmedPlan = planName.trim()
+                val trimmedStart = startDate.trim()
+                // Hub v2 derives the top-level fields from the latest period when
+                // the record carries history, so mirror the edit into it as well.
+                val updatedPeriods = base.periods?.takeIf { it.isNotEmpty() }?.let { periods ->
+                    val latest = periods.last()
+                    periods.dropLast(1) + latest.copy(
+                        planName = trimmedPlan,
                         amountMinor = minor,
                         currency = currency,
                         interval = interval,
-                        intervalCount = intervalCount.toIntOrNull()?.coerceIn(1, 24) ?: 1,
-                        startDate = startDate.trim(),
+                        intervalCount = count,
+                        startDate = trimmedStart,
+                        autoRenew = autoRenew
+                    )
+                } ?: base.periods
+                onSave(
+                    base.copy(
+                        provider = provider.trim().lowercase(Locale.US),
+                        planName = trimmedPlan,
+                        amountMinor = minor,
+                        currency = currency,
+                        interval = interval,
+                        intervalCount = count,
+                        startDate = trimmedStart,
                         autoRenew = autoRenew,
                         note = note.trim(),
+                        periods = updatedPeriods,
                         updatedAt = Instant.now().toString()
                     )
                 )
@@ -635,15 +717,28 @@ private fun isValidDate(text: String): Boolean = try {
 private fun newSubscriptionId(): String =
     "sub_" + System.currentTimeMillis() + "_" + (1000..9999).random()
 
+private val CURRENCY_SYMBOLS = mapOf(
+    "USD" to "$", "AUD" to "A$", "BRL" to "R$", "CAD" to "CA$", "CHF" to "CHF ",
+    "CNY" to "¥", "EUR" to "€", "GBP" to "£", "HKD" to "HK$", "INR" to "₹",
+    "JPY" to "JP¥", "KRW" to "₩", "SGD" to "S$", "TRY" to "₺", "TWD" to "NT$"
+)
+private val ZERO_DECIMAL_CURRENCIES = setOf("JPY", "KRW")
+
 private fun formatMinor(minor: Long, currency: String): String {
     val code = currency.trim().uppercase(Locale.US)
-    val number = String.format(Locale.US, "%.2f", minor / 100.0)
-    return when (code) {
-        "USD" -> "\$$number"
-        "HKD" -> "HK\$$number"
-        "CNY" -> "¥$number"
-        "TWD" -> "NT\$$number"
-        else -> "$code $number"
+    val digits = if (code in ZERO_DECIMAL_CURRENCIES) 0 else 2
+    val number = String.format(Locale.US, "%.${digits}f", minor / 100.0)
+    val symbol = CURRENCY_SYMBOLS[code]
+    return if (symbol != null) "$symbol$number" else "$code $number"
+}
+
+private fun parseCustomColor(value: String?): androidx.compose.ui.graphics.Color? {
+    val hex = value?.trim().orEmpty()
+    if (!Regex("^#[0-9a-fA-F]{6}$").matches(hex)) return null
+    return try {
+        androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(hex))
+    } catch (_: Exception) {
+        null
     }
 }
 

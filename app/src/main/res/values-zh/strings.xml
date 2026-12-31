@@ -15,6 +15,8 @@
     <string name="setup_error_url_required">请输入 Hub 地址</string>
     <string name="setup_error_connection_failed">连接失败: %s</string>
     <string name="setup_footer">输入 Token Monitor Hub 地址和共享密钥以开始监控。</string>
+    <string name="setup_manage_api_keys">管理 API 密钥</string>
+    <string name="action_back">返回</string>
 
     <!-- Dashboard tabs -->
     <string name="tab_overview">概览</string>
@@ -144,7 +146,9 @@
     <string name="apikeys_copied">已复制!</string>
     <string name="apikeys_copy_desc">复制</string>
     <string name="apikeys_delete_desc">删除</string>
+    <string name="apikeys_edit_desc">编辑</string>
     <string name="apikeys_add_title">添加 API 密钥</string>
+    <string name="apikeys_edit_title">编辑 API 密钥</string>
     <string name="apikeys_platform_label">平台</string>
     <string name="apikeys_name_label">名称</string>
     <string name="apikeys_key_label">API 密钥</string>
@@ -158,6 +162,7 @@
     <string name="apikeys_cancel">取消</string>
     <string name="apikeys_delete_btn">删除</string>
     <string name="apikeys_add_btn">添加</string>
+    <string name="apikeys_save_btn">保存</string>
     <!-- Quota (extended) -->
     <string name="period_week">本周</string>
     <string name="quota_used_left_format">已用 %1$.0f%% · 剩余 %2$.0f%%</string>
@@ -364,4 +369,55 @@
     <string name="apikeys_action_search">搜索</string>
     <string name="apikeys_action_add">添加密钥</string>
     <string name="apikeys_actions_open">密钥操作</string>
+    <!-- 部署方式 -->
+    <string name="overview_hub_deployment_label">部署方式</string>
+    <string name="overview_deployment_app">内置 Hub</string>
+    <string name="overview_deployment_standalone">独立 Hub</string>
+    <!-- 重置/到期倒计时 -->
+    <string name="time_in_soon">不到 1 分钟后</string>
+    <string name="time_in_minutes">%d 分钟后</string>
+    <string name="time_in_hours_minutes">%1$d 小时 %2$d 分钟后</string>
+    <string name="time_in_days_hours">%1$d 天 %2$d 小时后</string>
+    <!-- 概览指标 -->
+    <string name="overview_cache_hit_format">缓存命中 %.0f%%</string>
+    <string name="overview_speed_format">%.1f tok/s</string>
+    <!-- 设备系统监控 -->
+    <string name="devices_kind_label">设备类型</string>
+    <string name="devices_system_title">系统</string>
+    <string name="devices_system_cpu">CPU</string>
+    <string name="devices_system_percent_format">%.0f%%</string>
+    <string name="devices_system_ram">内存</string>
+    <string name="devices_system_ram_format">%1$s / %2$s (%3$.0f%%)</string>
+    <string name="devices_system_gpu">GPU</string>
+    <string name="devices_system_network">网络</string>
+    <string name="devices_system_network_format">↓ %1$s · ↑ %2$s</string>
+    <string name="devices_system_disk">磁盘</string>
+    <string name="devices_system_disk_format">读 %1$s · 写 %2$s</string>
+    <string name="devices_system_age_format">%d 秒前测量</string>
+    <!-- 会话搜索与新字段 -->
+    <string name="sessions_search_hint">搜索会话…</string>
+    <string name="sessions_filter_all_tools">全部工具</string>
+    <string name="sessions_no_results">没有匹配的会话</string>
+    <string name="sessions_metric_effort_format">推理 %s</string>
+    <string name="sessions_metric_cache_left_format">缓存剩余 ~%d 分钟</string>
+    <string name="sessions_subagents_count_format">%d 个子会话</string>
+    <string name="session_prompt_cache_remaining_format">剩余约 %d 分钟</string>
+    <string name="session_latest_model">最新模型</string>
+    <string name="session_reasoning_effort">推理强度</string>
+    <string name="session_model_components_title">按模型 Token 拆分</string>
+    <string name="session_model_components_format">输入 %1$s · 输出 %2$s · 缓存读 %3$s · 缓存写 %4$s</string>
+    <!-- 趋势（新增） -->
+    <string name="trends_range_90d">90D</string>
+    <string name="trends_range_1y">1Y</string>
+    <string name="trends_active_days_partial_format">%d+</string>
+    <string name="trends_metric_tokens">Token</string>
+    <string name="trends_metric_cost">费用</string>
+    <string name="trends_daily_ledger">每日明细</string>
+    <string name="trends_tokens_count_format">%s token</string>
+    <string name="trends_day_mon">周一</string>
+    <string name="trends_day_wed">周三</string>
+    <string name="trends_day_fri">周五</string>
+    <!-- 订阅 v2 -->
+    <string name="subscriptions_topup_credit_format">到账 %s</string>
+    <string name="subscriptions_periods_title">套餐历史</string>
 </resources>

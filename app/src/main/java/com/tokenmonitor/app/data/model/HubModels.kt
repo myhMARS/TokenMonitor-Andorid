@@ -7,6 +7,7 @@ data class HealthResponse(
     val ok: Boolean = false,
     val role: String = "",
     val runtime: String? = null,
+    val deployment: String? = null,
     val version: Int = 0,
     val hubBuild: HubBuild? = null,
     val deviceCount: Int = 0,
@@ -26,6 +27,7 @@ data class HubBuild(
 
 @Serializable
 data class StatsResponse(
+    val updatedAt: String? = null,
     val periods: Periods? = null,
     val limits: LimitsData? = null,
     val devices: List<DeviceRecord>? = null,
@@ -36,7 +38,12 @@ data class StatsResponse(
     val deviceHistoryRevision: String? = null,
     val subscriptionsUpdatedAt: String? = null,
     val syncSettingsRevisions: Map<String, Int>? = null,
-    val projectsIncomplete: Boolean = false
+    val projectsIncomplete: Boolean = false,
+    val sessionActivityObservedAt: Map<String, Map<String, String>>? = null,
+    val sessionDetailsOmitted: Map<String, Int>? = null,
+    val periodProjectsOmitted: Map<String, Int>? = null,
+    val allTimeProjectRevisions: Map<String, String>? = null,
+    val fixedRangeRevisions: Map<String, String>? = null
 )
 
 @Serializable
@@ -74,7 +81,18 @@ data class UsagePeriod(
     val clientUnpricedTokens: Map<String, Long>? = null,
     val modelUnpricedTokens: Map<String, Long>? = null,
     val clientModelUnpricedTokens: Map<String, Map<String, Long>>? = null,
+    val timedTokens: Long = 0,
+    val timedOutputTokens: Long = 0,
+    val timedDurationMs: Long = 0,
+    val modelThroughput: Map<String, ModelThroughput>? = null,
     val capabilities: PeriodCapabilities? = null
+)
+
+@Serializable
+data class ModelThroughput(
+    val timedTokens: Long = 0,
+    val timedOutputTokens: Long = 0,
+    val timedDurationMs: Long = 0
 )
 
 @Serializable
@@ -138,9 +156,22 @@ data class SessionInfo(
     val parentClient: String? = null,
     val nativeSessionId: String? = null,
     val t3ThreadId: String? = null,
+    val t3ParentThreadId: String? = null,
+    val latestModel: String? = null,
+    val reasoningEffort: String? = null,
+    val modelTokenComponents: Map<String, SessionTokenComponents>? = null,
     val usageSource: String? = null,
     val usageCoverage: String? = null,
     val unpricedTokens: Long = 0
+)
+
+@Serializable
+data class SessionTokenComponents(
+    val totalTokens: Long = 0,
+    val inputTokens: Long = 0,
+    val cacheReadTokens: Long = 0,
+    val cacheWriteTokens: Long = 0,
+    val outputTokens: Long = 0
 )
 
 @Serializable
@@ -185,6 +216,7 @@ data class LimitWindow(
     val showMeter: Boolean = true,
     val detail: String? = null,
     val limitId: String? = null,
+    val productId: String? = null,
     val additional: Boolean = false,
     val source: String? = null
 )
@@ -270,6 +302,7 @@ data class SubscriptionRecord(
     val provider: String = "",
     val kind: String = "subscription",
     val binding: SubscriptionBinding? = null,
+    val bindingMode: String? = null,
     val planName: String = "",
     val amountMinor: Long = 0,
     val currency: String = "USD",
@@ -281,7 +314,27 @@ data class SubscriptionRecord(
     val nextRenewalOverride: String? = null,
     val endDate: String? = null,
     val note: String = "",
+    val periods: List<SubscriptionPeriod>? = null,
+    val customAccountName: String? = null,
+    val customName: String? = null,
+    val customColor: String? = null,
+    val customIcon: String? = null,
+    val customIconMonochrome: Boolean? = null,
     val updatedAt: String? = null
+)
+
+@Serializable
+data class SubscriptionPeriod(
+    val id: String = "",
+    val planName: String = "",
+    val amountMinor: Long = 0,
+    val currency: String = "USD",
+    val interval: String = "month",
+    val intervalCount: Int = 1,
+    val startDate: String = "",
+    val endDate: String? = null,
+    val autoRenew: Boolean = true,
+    val nextRenewalOverride: String? = null
 )
 
 @Serializable
@@ -295,7 +348,28 @@ data class SubscriptionBinding(
 data class SubscriptionTopUp(
     val id: String = "",
     val date: String = "",
-    val amountMinor: Long = 0
+    val amountMinor: Long = 0,
+    val creditAmountMinor: Long? = null,
+    val creditCurrency: String? = null
+)
+
+@Serializable
+data class SystemResponse(
+    val devices: List<SystemReading>? = null
+)
+
+@Serializable
+data class SystemReading(
+    val deviceId: String = "",
+    val cpu: Double? = null,
+    val ram: Double? = null,
+    val gpu: Double? = null,
+    val rx: Double? = null,
+    val tx: Double? = null,
+    val read: Double? = null,
+    val write: Double? = null,
+    val total: Double? = null,
+    val ageMs: Long = 0
 )
 
 @Serializable
@@ -329,7 +403,14 @@ data class DeviceRecord(
     val projectsEnabled: Boolean? = null,
     val syncUploadIntervalMs: Long? = null,
     val periodWindows: PeriodWindows? = null,
-    val historyAvailable: Boolean? = null
+    val historyAvailable: Boolean? = null,
+    val deviceKind: String? = null,
+    val allTimeProjectsOmitted: Boolean? = null,
+    val allTimeProjectsIncomplete: Boolean? = null,
+    val sessionDetailsOmitted: Map<String, Int>? = null,
+    val periodProjectsOmitted: Map<String, Int>? = null,
+    val clientHealthObservedAt: String? = null,
+    val sessionActivityObservedAt: Map<String, Map<String, String>>? = null
 )
 
 @Serializable
@@ -410,8 +491,17 @@ data class HistoryPreview(
 @Serializable
 data class HistoryResponse(
     val daily: List<HistoryDay>? = null,
+    val dailyTotals: List<DailyTotal>? = null,
     val monthly: List<HistoryMonth>? = null,
     val summary: HistorySummary? = null
+)
+
+@Serializable
+data class DailyTotal(
+    val date: String = "",
+    val tokens: Long = 0,
+    val cost: Double = 0.0,
+    val activeTimeMs: Long = 0
 )
 
 @Serializable
@@ -462,6 +552,7 @@ data class HistorySummary(
     val totalTokens: Long = 0,
     val totalCost: Double = 0.0,
     val activeDays: Int = 0,
+    val activeDaysComplete: Boolean? = null,
     val currentStreak: Int = 0,
     val longestStreak: Int = 0,
     val peakDayTokens: Long = 0,

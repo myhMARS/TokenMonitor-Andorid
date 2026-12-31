@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
@@ -51,8 +52,10 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ModelTraining
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -103,9 +106,11 @@ import com.tokenmonitor.app.data.model.HistoryResponse
 import com.tokenmonitor.app.data.model.LimitProvider
 import com.tokenmonitor.app.data.model.LimitWindow
 import com.tokenmonitor.app.data.model.PeriodWindows
+import com.tokenmonitor.app.data.model.ProjectRollup
 import com.tokenmonitor.app.data.model.UsageSummary
 import com.tokenmonitor.app.data.model.SessionInfo
 import com.tokenmonitor.app.data.model.SubscriptionRecord
+import com.tokenmonitor.app.data.model.SystemReading
 import com.tokenmonitor.app.data.model.UsagePeriod
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -137,9 +142,12 @@ fun DashboardScreen(
     hubNow: String,
     hubRole: String = "",
     hubRuntime: String? = null,
+    hubDeployment: String? = null,
     hubBuild: HubBuild? = null,
     staleAfterMs: Long? = null,
     periodWindows: PeriodWindows? = null,
+    projectPages: Map<String, ProjectRollup> = emptyMap(),
+    systemReadings: List<SystemReading> = emptyList(),
     selectedTab: Int,
     isRefreshing: Boolean = false,
     deletingDeviceId: String? = null,
@@ -326,7 +334,7 @@ fun DashboardScreen(
                 beyondViewportPageCount = 1
             ) { page ->
                 when (page) {
-                    0 -> OverviewTab(today, month, allTime, deviceCount, hubVersion, hubNow, hubRuntime, hubBuild, staleAfterMs, periodWindows)
+                    0 -> OverviewTab(today, month, allTime, deviceCount, hubVersion, hubNow, hubRuntime, hubDeployment, hubBuild, staleAfterMs, periodWindows)
                     1 -> QuotaTab(limits, today)
                     2 -> SubscriptionsTab(
                         subscriptions = subscriptions,
@@ -336,10 +344,10 @@ fun DashboardScreen(
                         onDelete = onDeleteSubscription,
                         onRefresh = onRefreshSubscriptions
                     )
-                    3 -> ProjectsTab(today, month, allTime, projectsIncomplete)
-                    4 -> DevicesTab(devices, deletingDeviceId, onDeleteDevice)
-                    5 -> ModelsTab(allTime)
-                    6 -> ToolsTab(allTime)
+                    3 -> ProjectsTab(today, month, allTime, projectsIncomplete, projectPages)
+                    4 -> DevicesTab(devices, deletingDeviceId, onDeleteDevice, systemReadings)
+                    5 -> ModelsTab(today, month, allTime)
+                    6 -> ToolsTab(today, month, allTime)
                     7 -> SessionsTab(sessions)
                     8 -> TrendsTab(history)
                     9 -> ApiKeysTab(keyAction = keyAction, onKeyActionHandled = { keyAction = null }, importedData = importedApiData, onExportData = onExportData)
@@ -358,6 +366,7 @@ fun OverviewTab(
     hubVersion: Int,
     hubNow: String,
     hubRuntime: String? = null,
+    hubDeployment: String? = null,
     hubBuild: HubBuild? = null,
     staleAfterMs: Long? = null,
     periodWindows: PeriodWindows? = null
@@ -388,6 +397,7 @@ fun OverviewTab(
                         hubVersion = hubVersion,
                         hubNow = hubNow,
                         hubRuntime = hubRuntime,
+                        hubDeployment = hubDeployment,
                         hubBuild = hubBuild,
                         staleAfterMs = staleAfterMs,
                         periodWindows = periodWindows
@@ -427,6 +437,7 @@ private fun HubStatusCard(
     hubVersion: Int,
     hubNow: String,
     hubRuntime: String?,
+    hubDeployment: String?,
     hubBuild: HubBuild?,
     staleAfterMs: Long?,
     periodWindows: PeriodWindows?
@@ -484,6 +495,12 @@ private fun HubStatusCard(
                         stringResource(R.string.overview_hub_runtime_label),
                         hubRuntimeLabel(hubRuntime, hubVersion)
                     )
+                    hubDeploymentLabel(hubDeployment)?.let { deployment ->
+                        SummaryRow(
+                            stringResource(R.string.overview_hub_deployment_label),
+                            deployment
+                        )
+                    }
                     if (hubNow.isNotBlank()) {
                         SummaryRow(
                             stringResource(R.string.overview_hub_server_time),
@@ -523,6 +540,14 @@ private fun HubStatusCard(
             }
         )
     }
+}
+
+@Composable
+private fun hubDeploymentLabel(deployment: String?): String? = when (deployment?.lowercase()) {
+    "app" -> stringResource(R.string.overview_deployment_app)
+    "standalone" -> stringResource(R.string.overview_deployment_standalone)
+    null, "" -> null
+    else -> deployment
 }
 
 @Composable
@@ -593,6 +618,22 @@ fun PeriodCard(title: String, period: UsagePeriod?, color: Color) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2
             )
+            val metrics = buildList {
+                tokenCacheHitRate(period)?.let {
+                    add(stringResource(R.string.overview_cache_hit_format, it * 100))
+                }
+                periodOutputSpeed(period)?.let {
+                    add(stringResource(R.string.overview_speed_format, it))
+                }
+            }
+            if (metrics.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    metrics.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             val unpriced = period?.unpricedTokens ?: 0
             val unclassified = period?.unclassifiedTokens ?: 0
             if (unpriced > 0) {
@@ -689,7 +730,7 @@ fun QuotaTab(limits: List<LimitProvider>, today: UsagePeriod?) {
             provider.balance != null ||
             provider.balanceUsd != null ||
             (provider.status != "notConfigured" && provider.status != "disabled")
-    }
+    }.sortedBy { providerUrgency(it) }
     val hasData = visibleLimits.isNotEmpty() || today != null
 
     if (!hasData) {
@@ -1149,12 +1190,26 @@ private fun ratioColor(ratio: Double): Color = when {
     else -> Color(0xFF66BB6A)
 }
 
+private fun providerUrgency(provider: LimitProvider): Double {
+    val remaining = provider.windows.orEmpty().mapNotNull { window ->
+        when {
+            window.remainingPercent != null -> window.remainingPercent
+            window.usedPercent != null -> 100.0 - window.usedPercent
+            window.used != null && window.limit != null && window.limit > 0 ->
+                (1.0 - window.used / window.limit) * 100.0
+            else -> null
+        }
+    }
+    return remaining.minOrNull() ?: Double.MAX_VALUE
+}
+
 internal fun providerLabel(id: String): String = PROVIDER_LABELS[id] ?: id.replaceFirstChar { it.uppercase() }
 
 private val PROVIDER_LABELS = mapOf(
     "claude" to "Claude",
     "codex" to "Codex",
     "opencode" to "OpenCode",
+    "hermes" to "Hermes",
     "cursor" to "Cursor",
     "antigravity" to "Antigravity",
     "cline" to "Cline",
@@ -1165,6 +1220,7 @@ private val PROVIDER_LABELS = mapOf(
     "zed" to "Zed",
     "commandcode" to "Command Code",
     "mimo" to "Xiaomi MiMo",
+    "muse" to "Muse",
     "zai" to "GLM",
     "zaiteam" to "GLM Team",
     "kiro" to "Kiro",
@@ -1173,6 +1229,8 @@ private val PROVIDER_LABELS = mapOf(
     "deepseek" to "DeepSeek",
     "devin" to "Devin",
     "minimax" to "Minimax",
+    "mistral" to "Mistral",
+    "gemini" to "Gemini",
     "typesafe" to "TypeSafe",
     "openrouter" to "OpenRouter",
     "volcengine" to "Volcengine",
@@ -1181,6 +1239,9 @@ private val PROVIDER_LABELS = mapOf(
     "alibaba" to "Alibaba Cloud",
     "stepfun" to "StepFun",
     "notion" to "Notion AI",
+    "manus" to "Manus",
+    "hark" to "Hark",
+    "opendesign" to "OpenDesign",
     "thirdparty" to "Third-party APIs"
 )
 
@@ -1198,10 +1259,19 @@ private fun formatAmount(value: Double): String =
     else String.format(Locale.US, "%.2f", value)
 
 @Composable
-fun DevicesTab(devices: List<DeviceRecord>, deletingDeviceId: String?, onDeleteDevice: (String) -> Unit) {
+fun DevicesTab(
+    devices: List<DeviceRecord>,
+    deletingDeviceId: String?,
+    onDeleteDevice: (String) -> Unit,
+    systemReadings: List<SystemReading> = emptyList()
+) {
     if (devices.isEmpty()) {
         EmptyTabState(Icons.Default.Devices, stringResource(R.string.devices_no_devices))
         return
+    }
+
+    val readingsByDevice = remember(systemReadings) {
+        systemReadings.associateBy { it.deviceId }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1220,14 +1290,24 @@ fun DevicesTab(devices: List<DeviceRecord>, deletingDeviceId: String?, onDeleteD
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(devices) { device ->
-                DeviceCard(device, isDeleting = deletingDeviceId == device.deviceId, onDeleteDevice)
+                DeviceCard(
+                    device = device,
+                    systemReading = readingsByDevice[device.deviceId],
+                    isDeleting = deletingDeviceId == device.deviceId,
+                    onDeleteDevice = onDeleteDevice
+                )
             }
         }
     }
 }
 
 @Composable
-fun DeviceCard(device: DeviceRecord, isDeleting: Boolean = false, onDeleteDevice: (String) -> Unit) {
+fun DeviceCard(
+    device: DeviceRecord,
+    systemReading: SystemReading? = null,
+    isDeleting: Boolean = false,
+    onDeleteDevice: (String) -> Unit
+) {
     var showDetail by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val name = deviceDisplayName(device)
@@ -1319,6 +1399,9 @@ fun DeviceCard(device: DeviceRecord, isDeleting: Boolean = false, onDeleteDevice
                             val runtime = device.agentRuntime?.takeIf { it.isNotBlank() }
                             add(stringResource(R.string.devices_agent_label) to listOfNotNull(version, runtime).joinToString(" · "))
                         }
+                        device.deviceKind?.takeIf { it.isNotBlank() && it != "computer" }?.let { kind ->
+                            add(stringResource(R.string.devices_kind_label) to kind.replaceFirstChar { it.uppercase() })
+                        }
                         device.syncUploadIntervalMs?.takeIf { it > 0 }?.let {
                             add(stringResource(R.string.devices_upload_interval_label) to stringResource(R.string.devices_upload_interval_format, it / 60000))
                         }
@@ -1374,6 +1457,8 @@ fun DeviceCard(device: DeviceRecord, isDeleting: Boolean = false, onDeleteDevice
                         }
                     }
 
+                    systemReading?.let { SystemReadingSection(it) }
+
                     DeviceHealthSection(device)
                 }
             },
@@ -1419,6 +1504,81 @@ private fun SectionTitle(title: String) {
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary
     )
+}
+
+@Composable
+private fun SystemReadingSection(reading: SystemReading) {
+    Spacer(modifier = Modifier.height(4.dp))
+    SectionTitle(stringResource(R.string.devices_system_title))
+    reading.cpu?.let {
+        SummaryRow(
+            stringResource(R.string.devices_system_cpu),
+            stringResource(R.string.devices_system_percent_format, it)
+        )
+    }
+    val total = reading.total
+    val ram = reading.ram
+    if (total != null && ram != null && total > 0) {
+        SummaryRow(
+            stringResource(R.string.devices_system_ram),
+            stringResource(
+                R.string.devices_system_ram_format,
+                formatBytes(ram),
+                formatBytes(total),
+                (ram / total) * 100.0
+            )
+        )
+    }
+    reading.gpu?.let {
+        SummaryRow(
+            stringResource(R.string.devices_system_gpu),
+            stringResource(R.string.devices_system_percent_format, it)
+        )
+    }
+    val rx = reading.rx
+    val tx = reading.tx
+    if (rx != null || tx != null) {
+        SummaryRow(
+            stringResource(R.string.devices_system_network),
+            stringResource(
+                R.string.devices_system_network_format,
+                formatByteRate(tx ?: 0.0),
+                formatByteRate(rx ?: 0.0)
+            )
+        )
+    }
+    val read = reading.read
+    val write = reading.write
+    if (read != null || write != null) {
+        SummaryRow(
+            stringResource(R.string.devices_system_disk),
+            stringResource(
+                R.string.devices_system_disk_format,
+                formatByteRate(read ?: 0.0),
+                formatByteRate(write ?: 0.0)
+            )
+        )
+    }
+    if (reading.ageMs > 0) {
+        Text(
+            stringResource(R.string.devices_system_age_format, reading.ageMs / 1000),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun formatBytes(bytes: Double): String = when {
+    bytes >= 1_073_741_824 -> String.format(Locale.US, "%.1fGB", bytes / 1_073_741_824)
+    bytes >= 1_048_576 -> String.format(Locale.US, "%.1fMB", bytes / 1_048_576)
+    bytes >= 1024 -> String.format(Locale.US, "%.0fKB", bytes / 1024)
+    else -> String.format(Locale.US, "%.0fB", bytes)
+}
+
+private fun formatByteRate(bytesPerSecond: Double): String = when {
+    bytesPerSecond >= 1_048_576 -> String.format(Locale.US, "%.1fMB/s", bytesPerSecond / 1_048_576)
+    bytesPerSecond >= 1024 -> String.format(Locale.US, "%.1fKB/s", bytesPerSecond / 1024)
+    else -> String.format(Locale.US, "%.0fB/s", bytesPerSecond)
 }
 
 @Composable
@@ -1596,90 +1756,140 @@ private fun devicePeriodSummary(period: UsagePeriod?): String =
     else "${formatNumber(period.totalTokens)} · ${formatCost(period.costUsd)}"
 
 @Composable
-fun ModelsTab(allTime: UsagePeriod?) {
-    // Use allTime only — periods are nested (allTime includes month, month includes today),
-    // so merging them would double/triple-count token values.
-    val rawModels = allTime?.models ?: emptyMap()
+fun ModelsTab(
+    today: UsagePeriod? = null,
+    month: UsagePeriod? = null,
+    allTime: UsagePeriod?
+) {
+    var selected by remember { mutableIntStateOf(2) }
+    val period = when (selected) {
+        0 -> today
+        1 -> month
+        else -> allTime
+    }
+    val rawModels = period?.models ?: emptyMap()
     val models = ModelAliasRegistry.groupModels(rawModels)
-    val modelCosts = ModelAliasRegistry.groupCosts(rawModels, allTime?.modelCosts)
-    val modelOutputs = ModelAliasRegistry.groupLongs(rawModels, allTime?.modelOutputs)
-    val modelCacheReads = ModelAliasRegistry.groupLongs(rawModels, allTime?.modelCacheReads)
+    val modelCosts = ModelAliasRegistry.groupCosts(rawModels, period?.modelCosts)
+    val modelOutputs = ModelAliasRegistry.groupLongs(rawModels, period?.modelOutputs)
+    val modelCacheReads = ModelAliasRegistry.groupLongs(rawModels, period?.modelCacheReads)
 
-    if (models.isEmpty()) {
-        EmptyTabState(
-            icon = Icons.Default.ModelTraining,
-            title = stringResource(R.string.models_no_data)
-        )
-        return
+    Column(modifier = Modifier.fillMaxSize()) {
+        PeriodFilterRow(selected = selected, onSelect = { selected = it })
+        if (models.isEmpty()) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                EmptyTabState(
+                    icon = Icons.Default.ModelTraining,
+                    title = stringResource(R.string.models_no_data)
+                )
+            }
+            return@Column
+        }
+
+        val rows = models.entries.sortedByDescending { it.value }.map { (model, tokens) ->
+            val vendor = modelVendorFor(model)
+            UsageRowData(
+                avatarTool = vendor ?: model,
+                avatarLabel = if (vendor != null) toolLabel(vendor) else model,
+                title = model,
+                color = toolColor(vendor ?: model),
+                tokens = tokens,
+                cost = modelCosts[model],
+                output = modelOutputs[model],
+                cacheRead = modelCacheReads[model]
+            )
+        }
+        val totalTokens = models.values.sum().coerceAtLeast(1L)
+
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            UsageBreakdownList(
+                summary = stringResource(
+                    R.string.models_summary_format,
+                    rows.size,
+                    formatCompactNumber(totalTokens),
+                    formatCost(modelCosts.values.sum())
+                ),
+                rows = rows,
+                totalTokens = totalTokens
+            )
+        }
     }
-
-    val rows = models.entries.sortedByDescending { it.value }.map { (model, tokens) ->
-        val vendor = modelVendorFor(model)
-        UsageRowData(
-            avatarTool = vendor ?: model,
-            avatarLabel = if (vendor != null) toolLabel(vendor) else model,
-            title = model,
-            color = toolColor(vendor ?: model),
-            tokens = tokens,
-            cost = modelCosts[model],
-            output = modelOutputs[model],
-            cacheRead = modelCacheReads[model]
-        )
-    }
-    val totalTokens = models.values.sum().coerceAtLeast(1L)
-
-    UsageBreakdownList(
-        summary = stringResource(
-            R.string.models_summary_format,
-            rows.size,
-            formatCompactNumber(totalTokens),
-            formatCost(modelCosts.values.sum())
-        ),
-        rows = rows,
-        totalTokens = totalTokens
-    )
 }
 
 @Composable
-fun ToolsTab(allTime: UsagePeriod?) {
-    // Use allTime only — periods are nested, so merging would double-count.
-    val tools = allTime?.clients ?: emptyMap()
-    val toolCosts = allTime?.clientCosts ?: emptyMap()
-    val toolOutputs = allTime?.clientOutputs ?: emptyMap()
-    val toolCacheReads = allTime?.clientCacheReads ?: emptyMap()
-
-    if (tools.isEmpty()) {
-        EmptyTabState(
-            icon = Icons.Default.Language,
-            title = stringResource(R.string.tools_no_data)
-        )
-        return
+fun ToolsTab(
+    today: UsagePeriod? = null,
+    month: UsagePeriod? = null,
+    allTime: UsagePeriod?
+) {
+    var selected by remember { mutableIntStateOf(2) }
+    val period = when (selected) {
+        0 -> today
+        1 -> month
+        else -> allTime
     }
+    val tools = period?.clients ?: emptyMap()
+    val toolCosts = period?.clientCosts ?: emptyMap()
+    val toolOutputs = period?.clientOutputs ?: emptyMap()
+    val toolCacheReads = period?.clientCacheReads ?: emptyMap()
 
-    val rows = tools.entries.sortedByDescending { it.value }.map { (tool, tokens) ->
-        UsageRowData(
-            avatarTool = tool,
-            avatarLabel = toolLabel(tool),
-            title = toolLabel(tool),
-            color = toolColor(tool),
-            tokens = tokens,
-            cost = toolCosts[tool],
-            output = toolOutputs[tool],
-            cacheRead = toolCacheReads[tool]
-        )
+    Column(modifier = Modifier.fillMaxSize()) {
+        PeriodFilterRow(selected = selected, onSelect = { selected = it })
+        if (tools.isEmpty()) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                EmptyTabState(
+                    icon = Icons.Default.Language,
+                    title = stringResource(R.string.tools_no_data)
+                )
+            }
+            return@Column
+        }
+
+        val rows = tools.entries.sortedByDescending { it.value }.map { (tool, tokens) ->
+            UsageRowData(
+                avatarTool = tool,
+                avatarLabel = toolLabel(tool),
+                title = toolLabel(tool),
+                color = toolColor(tool),
+                tokens = tokens,
+                cost = toolCosts[tool],
+                output = toolOutputs[tool],
+                cacheRead = toolCacheReads[tool]
+            )
+        }
+        val totalTokens = tools.values.sum().coerceAtLeast(1L)
+
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            UsageBreakdownList(
+                summary = stringResource(
+                    R.string.tools_summary_format,
+                    rows.size,
+                    formatCompactNumber(totalTokens),
+                    formatCost(toolCosts.values.sum())
+                ),
+                rows = rows,
+                totalTokens = totalTokens
+            )
+        }
     }
-    val totalTokens = tools.values.sum().coerceAtLeast(1L)
+}
 
-    UsageBreakdownList(
-        summary = stringResource(
-            R.string.tools_summary_format,
-            rows.size,
-            formatCompactNumber(totalTokens),
-            formatCost(toolCosts.values.sum())
-        ),
-        rows = rows,
-        totalTokens = totalTokens
-    )
+@Composable
+internal fun PeriodFilterRow(selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf(R.string.period_today, R.string.period_month, R.string.period_all_time)
+            .forEachIndexed { index, res ->
+                FilterChip(
+                    selected = selected == index,
+                    onClick = { onSelect(index) },
+                    label = { Text(stringResource(res)) }
+                )
+            }
+    }
 }
 
 private data class UsageRowData(
@@ -1876,6 +2086,10 @@ private val TOOL_LABELS = mapOf(
     "cherrystudio" to "Cherry Studio", "lmstudio" to "LM Studio",
     "unsloth" to "Unsloth", "devin" to "Devin", "fx" to "fx",
     "mcode" to "MiniMax Code", "gemini" to "Gemini",
+    "mistral" to "Mistral", "senpi" to "OmO Native", "prime-agent" to "Prime Agent",
+    "jcode" to "Jcode", "junie" to "Junie", "opencodereview" to "OpenCodeReview",
+    "raven" to "Raven", "augment" to "Augment Code",
+    "manus" to "Manus", "hark" to "Hark", "opendesign" to "OpenDesign",
     // Limit-provider and model-vendor ids shown by the API Keys tab.
     "openai" to "OpenAI", "anthropic" to "Anthropic", "google" to "Google",
     "bigmodel" to "BigModel", "zhipu" to "Zhipu GLM", "bailian" to "Ali Bailian",
@@ -1908,6 +2122,11 @@ internal val TOOL_COLORS = mapOf(
     "cherrystudio" to Color(0xFFFF5A5F), "lmstudio" to Color(0xFF6D28D9),
     "unsloth" to Color(0xFF22C55E), "devin" to Color(0xFF2563EB),
     "fx" to Color(0xFF64748B), "mcode" to Color(0xFFF23F5D),
+    "manus" to Color(0xFF6B4EFF), "hark" to Color(0xFF16A34A),
+    "opendesign" to Color(0xFFEC4899), "raven" to Color(0xFF0F766E),
+    "augment" to Color(0xFF7C3AED), "junie" to Color(0xFFF97316),
+    "opencodereview" to Color(0xFF0EA5E9), "prime-agent" to Color(0xFF334155),
+    "jcode" to Color(0xFF14B8A6), "senpi" to Color(0xFF8B5CF6),
     "moonshot" to Color(0xFF16191E), "zai" to Color(0xFF000000),
     "cohere" to Color(0xFF39594D), "xiaomi" to Color(0xFFFF6700),
     "minimax" to Color(0xFFF23F5D),
@@ -2043,26 +2262,165 @@ internal fun ToolAvatar(tool: String, label: String, color: Color, size: android
     }
 }
 
+private data class SessionDisplayRow(
+    val session: SessionInfo,
+    val isChild: Boolean,
+    val childCount: Int
+)
+
+private fun buildSessionDisplayRows(sessions: List<SessionInfo>): List<SessionDisplayRow> {
+    val byKey = sessions.associateBy { "${it.client}:${it.sessionId}" }
+    val byT3 = sessions.mapNotNull { session ->
+        session.t3ThreadId?.takeIf { it.isNotBlank() }?.let { it to session }
+    }.toMap()
+    val childrenByParent = mutableMapOf<String, MutableList<SessionInfo>>()
+    val childKeys = mutableSetOf<String>()
+    val parentOf = mutableMapOf<String, String>()
+    for (session in sessions) {
+        val key = "${session.client}:${session.sessionId}"
+        val parentKey = session.parentSessionId?.takeIf { it.isNotBlank() }?.let { parentId ->
+            val parentClient = session.parentClient?.takeIf { it.isNotBlank() } ?: session.client
+            "$parentClient:$parentId"
+        }?.takeIf { it != key && byKey.containsKey(it) }
+            ?: session.t3ParentThreadId?.takeIf { it.isNotBlank() }?.let { parentThread ->
+                byT3[parentThread]?.let { parent -> "${parent.client}:${parent.sessionId}" }
+            }?.takeIf { it != key && byKey.containsKey(it) }
+        if (parentKey != null) {
+            childrenByParent.getOrPut(parentKey) { mutableListOf() }.add(session)
+            childKeys.add(key)
+            parentOf[key] = parentKey
+        }
+    }
+    val rows = mutableListOf<SessionDisplayRow>()
+    val emitted = mutableSetOf<String>()
+    val sortDesc = compareByDescending<SessionInfo> { it.lastUsedAt ?: it.startedAt ?: "" }
+    val topLevel = sessions.filter { "${it.client}:${it.sessionId}" !in childKeys }.sortedWith(sortDesc)
+    for (session in topLevel) {
+        val key = "${session.client}:${session.sessionId}"
+        if (!emitted.add(key)) continue
+        val children = childrenByParent[key].orEmpty().sortedWith(sortDesc)
+        rows += SessionDisplayRow(session, isChild = false, childCount = children.size)
+        for (child in children) {
+            if (emitted.add("${child.client}:${child.sessionId}")) {
+                rows += SessionDisplayRow(child, isChild = true, childCount = 0)
+            }
+        }
+    }
+    // Children whose parent was excluded by the current filter, or cycles,
+    // still need a place in the list.
+    for (session in sessions.sortedWith(sortDesc)) {
+        val key = "${session.client}:${session.sessionId}"
+        if (emitted.add(key)) {
+            rows += SessionDisplayRow(session, isChild = parentOf.containsKey(key), childCount = 0)
+        }
+    }
+    return rows
+}
+
 @Composable
 fun SessionsTab(sessions: List<SessionInfo>) {
     var selectedSession by remember { mutableStateOf<SessionInfo?>(null) }
+    var query by remember { mutableStateOf("") }
+    var toolFilter by remember { mutableStateOf<String?>(null) }
 
     if (sessions.isEmpty()) {
         EmptyTabState(Icons.Default.History, stringResource(R.string.sessions_no_sessions))
         return
     }
 
+    val tools = remember(sessions) {
+        sessions.map { it.client }.distinct().sortedBy { toolLabel(it) }
+    }
+    val filtered = remember(sessions, query, toolFilter) {
+        val needle = query.trim().lowercase(Locale.ROOT)
+        sessions.filter { session ->
+            if (toolFilter != null && session.client != toolFilter) return@filter false
+            if (needle.isEmpty()) return@filter true
+            val haystack = listOfNotNull(
+                session.title,
+                session.projectLabel,
+                session.sessionId,
+                session.client,
+                session.latestModel,
+                session.models?.keys?.joinToString(" ")
+            ).joinToString(" ").lowercase(Locale.ROOT)
+            haystack.contains(needle)
+        }
+    }
+    val displayRows = remember(filtered) { buildSessionDisplayRows(filtered) }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        TabSummary(stringResource(R.string.sessions_summary_format, sessions.size))
-        LazyColumn(
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
             modifier = Modifier
-                .fillMaxSize()
-                .weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(sessions) { session ->
-                SessionCard(session, onClick = { selectedSession = session })
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.sessions_search_hint)) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.apikeys_clear_search))
+                    }
+                }
+            } else {
+                null
+            }
+        )
+        if (tools.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = toolFilter == null,
+                    onClick = { toolFilter = null },
+                    label = { Text(stringResource(R.string.sessions_filter_all_tools)) }
+                )
+                tools.forEach { tool ->
+                    FilterChip(
+                        selected = toolFilter == tool,
+                        onClick = { toolFilter = if (toolFilter == tool) null else tool },
+                        label = { Text(toolLabel(tool)) }
+                    )
+                }
+            }
+        }
+        TabSummary(stringResource(R.string.sessions_summary_format, filtered.size))
+        if (filtered.isEmpty()) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                EmptyTabState(
+                    Icons.Default.Search,
+                    stringResource(R.string.sessions_no_results)
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(
+                    displayRows,
+                    key = { "${it.session.client}:${it.session.sessionId}" }
+                ) { row ->
+                    Column(
+                        modifier = if (row.isChild) Modifier.padding(start = 16.dp) else Modifier
+                    ) {
+                        SessionCard(
+                            session = row.session,
+                            childCount = row.childCount,
+                            onClick = { selectedSession = row.session }
+                        )
+                    }
+                }
             }
         }
     }
@@ -2073,7 +2431,7 @@ fun SessionsTab(sessions: List<SessionInfo>) {
 }
 
 @Composable
-fun SessionCard(session: SessionInfo, onClick: () -> Unit = {}) {
+fun SessionCard(session: SessionInfo, childCount: Int = 0, onClick: () -> Unit = {}) {
     val state = sessionState(session)
     val shortId = session.sessionId.takeLast(8)
     val project = session.projectLabel?.takeIf { it.isNotBlank() }
@@ -2087,6 +2445,9 @@ fun SessionCard(session: SessionInfo, onClick: () -> Unit = {}) {
     val cacheHit = cacheHitRate(session)
     val speed = outputTokensPerSecond(session)
     val context = contextUsage(session)
+    val modelLabel = sessionModelLabel(session)
+    val effort = sessionReasoningEffort(session)
+    val promptCacheMinutes = promptCacheRemainingMinutes(session)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -2144,6 +2505,10 @@ fun SessionCard(session: SessionInfo, onClick: () -> Unit = {}) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                modelLabel?.let { MetricChip(it) }
+                effort?.let {
+                    MetricChip(stringResource(R.string.sessions_metric_effort_format, it))
+                }
                 MetricChip(stringResource(R.string.sessions_metric_msgs_format, session.messageCount))
                 MetricChip(
                     formatCost(session.costUsd),
@@ -2158,6 +2523,9 @@ fun SessionCard(session: SessionInfo, onClick: () -> Unit = {}) {
                 context?.let {
                     MetricChip(stringResource(R.string.sessions_metric_context_format, it * 100))
                 }
+                promptCacheMinutes?.let {
+                    MetricChip(stringResource(R.string.sessions_metric_cache_left_format, it))
+                }
                 session.lastUsedAt?.let { last ->
                     MetricChip(formatTime(last, LocalContext.current))
                 }
@@ -2166,8 +2534,11 @@ fun SessionCard(session: SessionInfo, onClick: () -> Unit = {}) {
                 if (session.sessionKind == "background-review") {
                     add(stringResource(R.string.sessions_background_review))
                 }
-                if (!session.parentSessionId.isNullOrBlank()) {
+                if (!session.parentSessionId.isNullOrBlank() || !session.t3ParentThreadId.isNullOrBlank()) {
                     add(stringResource(R.string.sessions_subagent))
+                }
+                if (childCount > 0) {
+                    add(stringResource(R.string.sessions_subagents_count_format, childCount))
                 }
             }
             if (flags.isNotEmpty()) {
@@ -2266,6 +2637,41 @@ private fun sessionTitle(session: SessionInfo): String =
         ?: session.projectLabel?.takeIf { it.isNotBlank() }
         ?: session.sessionId.takeLast(40)
 
+private fun sessionModelLabel(session: SessionInfo): String? {
+    val models = session.models.orEmpty().filterValues { it > 0 }.keys
+    val latest = session.latestModel?.trim().orEmpty()
+    if (latest.isNotEmpty()) {
+        val others = models.count { it != latest }
+        return if (others > 0) "$latest +$others" else latest
+    }
+    return when (models.size) {
+        0 -> null
+        1 -> models.first()
+        else -> null
+    }
+}
+
+private fun sessionReasoningEffort(session: SessionInfo): String? {
+    if (session.client != "codex" && session.client != "claude") return null
+    val effort = session.reasoningEffort?.trim().orEmpty()
+    if (effort.isEmpty() || effort.equals("unknown", ignoreCase = true)) return null
+    return effort
+}
+
+private fun promptCacheRemainingMinutes(session: SessionInfo): Int? {
+    if (session.client != "claude") return null
+    val cache = session.promptCache ?: return null
+    if (cache.ttlSeconds != 300L && cache.ttlSeconds != 1800L && cache.ttlSeconds != 3600L) return null
+    val observed = cache.observedAt?.let {
+        try { Instant.parse(it) } catch (_: Exception) { null }
+    } ?: return null
+    val now = Instant.now()
+    if (observed.isAfter(now)) return null
+    val expiresAt = observed.plusSeconds(cache.ttlSeconds)
+    if (!expiresAt.isAfter(now)) return null
+    return ((Duration.between(now, expiresAt).seconds + 59) / 60).toInt().coerceAtLeast(1)
+}
+
 private fun cacheHitRate(session: SessionInfo): Double? {
     val denominator = session.inputTokens + session.cacheReadTokens + session.cacheWriteTokens
     if (denominator <= 0 || session.cacheReadTokens <= 0) return null
@@ -2334,10 +2740,13 @@ fun SessionDetailDialog(session: SessionInfo, onDismiss: () -> Unit) {
                 val cacheHit = cacheHitRate(session)
                 val speed = outputTokensPerSecond(session)
                 val context = contextUsage(session)
-                val promptCache = session.promptCache
+                val promptCacheRemaining = promptCacheRemainingMinutes(session)
+                val latestModel = session.latestModel?.takeIf { it.isNotBlank() }
+                val reasoningEffort = sessionReasoningEffort(session)
                 if (state != null || session.projectLabel != null || session.contextWindow > 0 ||
-                    cacheHit != null || speed != null || promptCache != null ||
-                    !session.parentSessionId.isNullOrBlank() || session.unpricedTokens > 0
+                    cacheHit != null || speed != null || promptCacheRemaining != null ||
+                    !session.parentSessionId.isNullOrBlank() || !session.t3ParentThreadId.isNullOrBlank() ||
+                    latestModel != null || reasoningEffort != null || session.unpricedTokens > 0
                 ) {
                     SectionBlock(stringResource(R.string.session_context_title)) {
                         state?.let {
@@ -2383,16 +2792,17 @@ fun SessionDetailDialog(session: SessionInfo, onDismiss: () -> Unit) {
                                 stringResource(R.string.session_output_speed_format, it)
                             )
                         }
-                        promptCache?.let { cache ->
+                        promptCacheRemaining?.let { minutes ->
                             SummaryRow(
                                 stringResource(R.string.session_prompt_cache),
-                                stringResource(
-                                    R.string.session_prompt_cache_format,
-                                    cache.ttlSeconds / 60,
-                                    cache.observedAt?.let { formatTime(it, LocalContext.current) }
-                                        ?: stringResource(R.string.session_na)
-                                )
+                                stringResource(R.string.session_prompt_cache_remaining_format, minutes)
                             )
+                        }
+                        latestModel?.let {
+                            SummaryRow(stringResource(R.string.session_latest_model), it)
+                        }
+                        reasoningEffort?.let {
+                            SummaryRow(stringResource(R.string.session_reasoning_effort), it)
                         }
                         session.parentSessionId?.takeIf { it.isNotBlank() }?.let { parent ->
                             val parentClient = session.parentClient?.takeIf { it.isNotBlank() } ?: session.client
@@ -2400,6 +2810,9 @@ fun SessionDetailDialog(session: SessionInfo, onDismiss: () -> Unit) {
                                 stringResource(R.string.session_parent),
                                 "$parentClient · $parent"
                             )
+                        }
+                        session.t3ParentThreadId?.takeIf { it.isNotBlank() }?.let { parent ->
+                            SummaryRow(stringResource(R.string.session_parent), parent)
                         }
                         if (session.unpricedTokens > 0) {
                             Text(
@@ -2432,6 +2845,48 @@ fun SessionDetailDialog(session: SessionInfo, onDismiss: () -> Unit) {
                                 }
                             }
                         }
+                    }
+                }
+
+                // Per-model token components when the collector could attribute them
+                val modelComponents = session.modelTokenComponents
+                if (!modelComponents.isNullOrEmpty()) {
+                    SectionBlock(stringResource(R.string.session_model_components_title)) {
+                        modelComponents.entries
+                            .sortedByDescending { it.value.totalTokens }
+                            .forEach { (model, component) ->
+                                Column(modifier = Modifier.padding(vertical = 3.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            model,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            formatNumber(component.totalTokens),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    Text(
+                                        stringResource(
+                                            R.string.session_model_components_format,
+                                            formatCompactNumber(component.inputTokens),
+                                            formatCompactNumber(component.outputTokens),
+                                            formatCompactNumber(component.cacheReadTokens),
+                                            formatCompactNumber(component.cacheWriteTokens)
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                     }
                 }
 
@@ -2511,18 +2966,20 @@ fun TrendsTab(history: HistoryResponse?) {
     val monthly = history?.monthly
     val summary = history?.summary
     var range by remember { mutableIntStateOf(1) }
+    var heatByCost by remember { mutableStateOf(false) }
 
     val daily = remember(allDaily, range) {
-        when (range) {
-            0 -> {
-                val cutoff = java.time.LocalDate.now().minusDays(6).toString()
-                allDaily.filter { it.date >= cutoff }
-            }
-            1 -> {
-                val cutoff = java.time.LocalDate.now().minusDays(29).toString()
-                allDaily.filter { it.date >= cutoff }
-            }
-            else -> allDaily
+        val days = when (range) {
+            0 -> 6L
+            1 -> 29L
+            2 -> 89L
+            3 -> 364L
+            else -> null
+        }
+        if (days == null) allDaily
+        else {
+            val cutoff = java.time.LocalDate.now().minusDays(days).toString()
+            allDaily.filter { it.date >= cutoff }
         }
     }
 
@@ -2562,7 +3019,13 @@ fun TrendsTab(history: HistoryResponse?) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(R.string.trends_range_7d, R.string.trends_range_30d, R.string.trends_range_all)
+            listOf(
+                R.string.trends_range_7d,
+                R.string.trends_range_30d,
+                R.string.trends_range_90d,
+                R.string.trends_range_1y,
+                R.string.trends_range_all
+            )
                 .forEachIndexed { index, res ->
                     FilterChip(
                         selected = range == index,
@@ -2606,7 +3069,15 @@ fun TrendsTab(history: HistoryResponse?) {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         StatItem(stringResource(R.string.trends_total_tokens), formatCompactNumber(summary.totalTokens), Modifier.weight(1f))
                         StatItem(stringResource(R.string.trends_total_cost), formatCost(summary.totalCost), Modifier.weight(1f))
-                        StatItem(stringResource(R.string.trends_active_days), summary.activeDays.toString(), Modifier.weight(1f))
+                        StatItem(
+                            stringResource(R.string.trends_active_days),
+                            if (summary.activeDaysComplete == false) {
+                                stringResource(R.string.trends_active_days_partial_format, summary.activeDays)
+                            } else {
+                                summary.activeDays.toString()
+                            },
+                            Modifier.weight(1f)
+                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
@@ -2622,6 +3093,14 @@ fun TrendsTab(history: HistoryResponse?) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (summary.favoriteModel.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            stringResource(R.string.trends_favorite_model_format, summary.favoriteModel),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -2629,10 +3108,29 @@ fun TrendsTab(history: HistoryResponse?) {
         if (allDaily.isNotEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(stringResource(R.string.trends_activity), style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.trends_activity), style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = !heatByCost,
+                                onClick = { heatByCost = false },
+                                label = { Text(stringResource(R.string.trends_metric_tokens)) }
+                            )
+                            FilterChip(
+                                selected = heatByCost,
+                                onClick = { heatByCost = true },
+                                label = { Text(stringResource(R.string.trends_metric_cost)) }
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     ActivityGrid(
                         days = allDaily,
+                        byCost = heatByCost,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -2663,6 +3161,55 @@ fun TrendsTab(history: HistoryResponse?) {
                             .fillMaxWidth()
                             .height(200.dp)
                     )
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(stringResource(R.string.trends_daily_ledger), style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    daily.takeLast(14).reversed().forEach { day ->
+                        val topTool = day.perClient.orEmpty().maxByOrNull { it.value.tokens }?.key
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                day.date,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (topTool != null) {
+                                Text(
+                                    toolLabel(topTool),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                            Text(
+                                formatCompactNumber(day.tokens),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.width(72.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End
+                            )
+                            Text(
+                                formatCost(day.cost),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.width(64.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -2699,7 +3246,7 @@ fun TrendsTab(history: HistoryResponse?) {
                         ) {
                             Text(m.month, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             Text(
-                                "${formatCompactNumber(m.tokens)} tokens",
+                                stringResource(R.string.trends_tokens_count_format, formatCompactNumber(m.tokens)),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.width(120.dp)
@@ -2803,11 +3350,43 @@ private fun formatActiveTime(milliseconds: Long): String {
 @Composable
 fun ActivityGrid(
     days: List<HistoryDay>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    byCost: Boolean = false
 ) {
     if (days.isEmpty()) return
 
-    val intensityMap = remember(days) { days.associate { it.date to it.intensity } }
+    val dayLabels = listOf(
+        stringResource(R.string.trends_day_mon),
+        stringResource(R.string.trends_day_wed),
+        stringResource(R.string.trends_day_fri)
+    )
+    val monthLocale = LocalContext.current.resources.configuration.locales[0]
+    val intensityMap = remember(days, byCost) {
+        val explicit = if (byCost) days.any { it.costIntensity > 0 || it.cost > 0.0 }
+        else days.any { it.tokenIntensity > 0 || it.tokens > 0 }
+        if (explicit) {
+            days.associate { day ->
+                day.date to (if (byCost) day.costIntensity else day.tokenIntensity).coerceIn(0, 4)
+            }
+        } else {
+            // Older hubs do not send per-metric intensities; derive the same buckets.
+            val maxValue = days.maxOfOrNull {
+                if (byCost) it.cost else it.tokens.toDouble()
+            } ?: 0.0
+            days.associate { day ->
+                val value = if (byCost) day.cost else day.tokens.toDouble()
+                val ratio = if (maxValue > 0.0) value / maxValue else 0.0
+                val bucket = when {
+                    ratio >= 0.75 -> 4
+                    ratio >= 0.5 -> 3
+                    ratio >= 0.25 -> 2
+                    ratio > 0.0 -> 1
+                    else -> 0
+                }
+                day.date to bucket
+            }
+        }
+    }
     val today = remember { java.time.LocalDate.now() }
     val isDark = androidx.compose.foundation.isSystemInDarkTheme()
     val emptyColor = if (isDark) Color(0x1AFFFFFF) else Color(0x33000000)
@@ -2851,7 +3430,7 @@ fun ActivityGrid(
                 textAlign = android.graphics.Paint.Align.RIGHT
             }
             val labelRows = intArrayOf(1, 3, 5)
-            val labelTexts = arrayOf("Mon", "Wed", "Fri")
+            val labelTexts = dayLabels.toTypedArray()
             for (i in labelRows.indices) {
                 drawContext.canvas.nativeCanvas.drawText(labelTexts[i], size.width - 4.dp.toPx(), topPx + labelRows[i] * stepPx + cellPx * 0.7f, dayPaint)
             }
@@ -2875,7 +3454,7 @@ fun ActivityGrid(
                 for (col in 0 until totalWeeks) {
                     val monDate = startDate.plusDays(col * 7L + 1)
                     if (monDate > today) continue
-                    val month = monDate.month.toString().take(3)
+                    val month = monDate.month.getDisplayName(java.time.format.TextStyle.SHORT, monthLocale)
                     if (month != lastMonth) {
                         lastMonth = month
                         drawContext.canvas.nativeCanvas.drawText(month, col * stepPx, topPx - 4.dp.toPx(), monthPaint)
@@ -2968,11 +3547,12 @@ fun DailyBarChart(
                     val barHeight = (day.tokens / maxTokens) * chartHeightPx
                     val x = index * (barW + barG)
                     val y = contentPaddingTop + chartHeightPx - barHeight
+                    val intensity = day.tokenIntensity.coerceIn(0, 4)
                     val color = when {
-                        day.intensity >= 4 -> Color(0xFF1565C0)
-                        day.intensity >= 3 -> Color(0xFF42A5F5)
-                        day.intensity >= 2 -> Color(0xFF90CAF9)
-                        day.intensity >= 1 -> Color(0xFFBBDEFB)
+                        intensity >= 4 -> Color(0xFF1565C0)
+                        intensity >= 3 -> Color(0xFF42A5F5)
+                        intensity >= 2 -> Color(0xFF90CAF9)
+                        intensity >= 1 -> Color(0xFFBBDEFB)
                         else -> Color(0xFFE3F2FD)
                     }
                     drawRect(color = color, topLeft = Offset(x, y), size = Size(barW, barHeight.coerceAtLeast(1f)))
@@ -3094,6 +3674,26 @@ private fun formatCost(cost: Double): String {
     return if (cost < 0.01) """<$0.01""" else """$${String.format(Locale.US, "%.2f", cost)}"""
 }
 
+private fun tokenCacheHitRate(period: UsagePeriod?): Double? {
+    if (period == null) return null
+    if (period.capabilities?.tokenComponents == false) return null
+    val cacheRead = period.cacheReadTokens
+    val cacheWrite = period.cacheWriteTokens
+    if (cacheRead <= 0 && cacheWrite <= 0) return null
+    val cacheMiss = (period.totalTokens - cacheRead - cacheWrite - period.outputTokens - period.unclassifiedTokens)
+        .coerceAtLeast(0L)
+    val denominator = cacheRead + cacheWrite + cacheMiss
+    if (denominator <= 0L) return null
+    return (cacheRead.toDouble() / denominator).coerceIn(0.0, 1.0)
+}
+
+private fun periodOutputSpeed(period: UsagePeriod?): Double? {
+    if (period == null) return null
+    if (period.capabilities?.throughput == false) return null
+    if (period.timedDurationMs <= 0L || period.timedOutputTokens <= 0L) return null
+    return period.timedOutputTokens * 1000.0 / period.timedDurationMs
+}
+
 @Composable
 private fun rememberBlockPagerScroll() = remember {
     object : NestedScrollConnection {
@@ -3109,12 +3709,33 @@ private fun formatTime(isoTime: String, context: android.content.Context? = null
         val instant = Instant.parse(isoTime)
         val now = Instant.now()
         val duration = Duration.between(instant, now)
-        when {
-            duration.toMinutes() < 1 -> context?.getString(R.string.time_just_now) ?: "just now"
-            duration.toMinutes() < 60 -> context?.getString(R.string.time_minutes_ago, duration.toMinutes()) ?: "${duration.toMinutes()}m ago"
-            duration.toHours() < 24 -> context?.getString(R.string.time_hours_ago, duration.toHours()) ?: "${duration.toHours()}h ago"
-            duration.toDays() < 7 -> context?.getString(R.string.time_days_ago, duration.toDays()) ?: "${duration.toDays()}d ago"
-            else -> isoTime.take(10)
+        if (duration.isNegative) {
+            // A reset / expiry in the future reads as a countdown rather than
+            // falling into the "just now" branch of the past-tense formatting.
+            val ahead = duration.negated()
+            val minutes = ahead.toMinutes()
+            when {
+                minutes < 1 -> context?.getString(R.string.time_in_soon) ?: "in <1m"
+                minutes < 60 -> context?.getString(R.string.time_in_minutes, minutes) ?: "in ${minutes}m"
+                ahead.toHours() < 24 -> {
+                    val hours = ahead.toHours()
+                    val rest = minutes % 60
+                    context?.getString(R.string.time_in_hours_minutes, hours, rest) ?: "in ${hours}h ${rest}m"
+                }
+                else -> {
+                    val days = ahead.toDays()
+                    val hours = ahead.toHours() % 24
+                    context?.getString(R.string.time_in_days_hours, days, hours) ?: "in ${days}d ${hours}h"
+                }
+            }
+        } else {
+            when {
+                duration.toMinutes() < 1 -> context?.getString(R.string.time_just_now) ?: "just now"
+                duration.toMinutes() < 60 -> context?.getString(R.string.time_minutes_ago, duration.toMinutes()) ?: "${duration.toMinutes()}m ago"
+                duration.toHours() < 24 -> context?.getString(R.string.time_hours_ago, duration.toHours()) ?: "${duration.toHours()}h ago"
+                duration.toDays() < 7 -> context?.getString(R.string.time_days_ago, duration.toDays()) ?: "${duration.toDays()}d ago"
+                else -> isoTime.take(10)
+            }
         }
     } catch (_: Exception) {
         isoTime.take(16).replace("T", " ")

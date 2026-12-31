@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +40,8 @@ fun SetupScreen(
     connectionError: String?,
     onUrlChange: (String) -> Unit,
     onSecretChange: (String) -> Unit,
-    onConnect: () -> Unit
+    onConnect: () -> Unit,
+    onManageApiKeys: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -137,6 +139,15 @@ fun SetupScreen(
                     } else {
                         Text(stringResource(R.string.setup_connect))
                     }
+                }
+
+                // API keys are stored on the device and do not depend on the hub,
+                // so they stay reachable even when no hub connection is available.
+                TextButton(
+                    onClick = onManageApiKeys,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.setup_manage_api_keys))
                 }
             }
         }

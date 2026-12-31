@@ -11,11 +11,13 @@ import com.tokenmonitor.app.data.model.DeviceRecord
 import com.tokenmonitor.app.data.model.HubBuild
 import com.tokenmonitor.app.data.model.LimitProvider
 import com.tokenmonitor.app.data.model.PeriodWindows
+import com.tokenmonitor.app.data.model.ProjectRollup
 import com.tokenmonitor.app.data.model.SubscriptionRecord
 import com.tokenmonitor.app.data.model.SubscriptionsWriteRequest
 import com.tokenmonitor.app.data.model.SessionInfo
 import com.tokenmonitor.app.data.model.SseStatsEvent
 import com.tokenmonitor.app.data.model.StatsResponse
+import com.tokenmonitor.app.data.model.SystemReading
 import com.tokenmonitor.app.data.model.UsagePeriod
 import com.tokenmonitor.app.data.model.HistoryResponse
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,10 +48,14 @@ data class DashboardUiState(
     val hubNow: String = "",
     val hubRole: String = "",
     val hubRuntime: String? = null,
+    val hubDeployment: String? = null,
     val hubBuild: HubBuild? = null,
     val staleAfterMs: Long? = null,
     val periodWindows: PeriodWindows? = null,
     val projectsIncomplete: Boolean = false,
+    val projectPages: Map<String, ProjectRollup> = emptyMap(),
+    val allTimeProjectRevisions: Map<String, String> = emptyMap(),
+    val systemReadings: List<SystemReading> = emptyList(),
     val subscriptions: List<SubscriptionRecord> = emptyList(),
     val subscriptionsUpdatedAt: String = "",
     val subscriptionsLoading: Boolean = false,
@@ -129,6 +135,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                         hubNow = health.now,
                         hubRole = health.role,
                         hubRuntime = health.runtime,
+                        hubDeployment = health.deployment,
                         hubBuild = health.hubBuild,
                         isRefreshing = true
                     )
@@ -159,6 +166,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     hubNow = health.now,
                     hubRole = health.role,
                     hubRuntime = health.runtime,
+                    hubDeployment = health.deployment,
                     hubBuild = health.hubBuild,
                     isRefreshing = true
                 )
@@ -226,6 +234,52 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         loadHistory()
         loadSubscriptions()
         loadModelAliases()
+        loadSystem()
+    }
+
+    private suspend fun loadSystem() {
+        repository.getSystem().onSuccess { response ->
+            _uiState.value = _uiState.value.copy(
+                systemReadings = response.devices ?: emptyList()
+            )
+        }
+    }
+
+    private suspend fun loadAllTimeProjects(revisions: Map<String, String>) {
+        if (revisions.isEmpty()) {
+            _uiState.value = _uiState.value.copy(projectPages = emptyMap())
+            return
+        }
+        val merged = mutableMapOf<String, ProjectRollup>()
+        revisions.keys.forEach { deviceId ->
+            repository.getAllTimeProjects(deviceId).onSuccess { projects ->
+                projects.forEach { (key, rollup) ->
+                    val existing = merged[key]
+                    merged[key] = if (existing == null) rollup else mergeProjectRollups(existing, rollup)
+                }
+            }
+        }
+        // Discard a result that a newer stats frame has already superseded.
+        if (_uiState.value.allTimeProjectRevisions == revisions) {
+            _uiState.value = _uiState.value.copy(projectPages = merged)
+        }
+    }
+
+    private fun mergeProjectRollups(a: ProjectRollup, b: ProjectRollup): ProjectRollup {
+        val clients = mutableMapOf<String, Long>()
+        a.clients.orEmpty().forEach { (key, value) -> clients[key] = (clients[key] ?: 0L) + value }
+        b.clients.orEmpty().forEach { (key, value) -> clients[key] = (clients[key] ?: 0L) + value }
+        val models = mutableMapOf<String, Long>()
+        a.models.orEmpty().forEach { (key, value) -> models[key] = (models[key] ?: 0L) + value }
+        b.models.orEmpty().forEach { (key, value) -> models[key] = (models[key] ?: 0L) + value }
+        return ProjectRollup(
+            label = a.label.ifBlank { b.label },
+            tokens = a.tokens + b.tokens,
+            costUsd = a.costUsd + b.costUsd,
+            clients = clients,
+            models = models,
+            unpricedTokens = a.unpricedTokens + b.unpricedTokens
+        )
     }
 
     private suspend fun loadModelAliases() {
@@ -337,6 +391,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
 
+        val remoteProjectRevisions = stats.allTimeProjectRevisions.orEmpty()
+        val projectRevisionsChanged = remoteProjectRevisions != _uiState.value.allTimeProjectRevisions
+
         _uiState.value = _uiState.value.copy(
             today = periods?.today,
             month = periods?.month,
@@ -345,8 +402,13 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             sessions = allSessions.sortedByDescending { it.lastUsedAt ?: it.startedAt ?: "" },
             staleAfterMs = stats.staleAfterMs,
             periodWindows = stats.periodWindows,
-            projectsIncomplete = stats.projectsIncomplete
+            projectsIncomplete = stats.projectsIncomplete,
+            allTimeProjectRevisions = remoteProjectRevisions
         )
+
+        if (projectRevisionsChanged) {
+            viewModelScope.launch { loadAllTimeProjects(remoteProjectRevisions) }
+        }
 
         val remoteAliasRevision = stats.syncSettingsRevisions?.get("modelAliases")
         if (remoteAliasRevision != null && remoteAliasRevision != _uiState.value.modelAliasesRevision) {
@@ -402,17 +464,42 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         if (updates.isNotEmpty()) {
             val merged = _uiState.value.devices.map { device ->
                 val update = updates[device.deviceId] ?: return@map device
+                val observedHealth = update.clientHealthObservedAt?.takeIf { it.isNotBlank() }
+                val currentHealth = device.clientHealth
                 device.copy(
                     updatedAt = update.updatedAt ?: device.updatedAt,
                     receivedAt = update.receivedAt ?: device.receivedAt,
                     ageMs = update.ageMs ?: device.ageMs,
-                    stale = update.stale
+                    stale = update.stale,
+                    clientHealthObservedAt = observedHealth ?: device.clientHealthObservedAt,
+                    clientHealth = if (observedHealth != null && currentHealth != null) {
+                        currentHealth.copy(observedAt = observedHealth)
+                    } else {
+                        currentHealth
+                    }
                 )
             }
             _uiState.value = _uiState.value.copy(devices = merged)
         }
         freshness.staleAfterMs?.let { threshold ->
             _uiState.value = _uiState.value.copy(staleAfterMs = threshold)
+        }
+        // v3 freshness frames carry renewed activity leases rather than a full
+        // snapshot, so apply the observation clocks to the sessions we hold.
+        val clocksByPeriod = freshness.sessionActivityObservedAt
+        if (!clocksByPeriod.isNullOrEmpty()) {
+            val updated = _uiState.value.sessions.map { session ->
+                val key = "${session.client}:${session.sessionId}"
+                val observed = clocksByPeriod["today"]?.get(key)
+                    ?: clocksByPeriod["month"]?.get(key)
+                val live = session.liveActivity
+                if (observed != null && live != null && observed != live.observedAt) {
+                    session.copy(liveActivity = live.copy(observedAt = observed))
+                } else {
+                    session
+                }
+            }
+            _uiState.value = _uiState.value.copy(sessions = updated)
         }
     }
 }

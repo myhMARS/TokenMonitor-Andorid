@@ -5,9 +5,11 @@ import com.tokenmonitor.app.data.model.HealthResponse
 import com.tokenmonitor.app.data.model.HistoryResponse
 import com.tokenmonitor.app.data.model.ModelAliasesResponse
 import com.tokenmonitor.app.data.model.SseStatsEvent
+import com.tokenmonitor.app.data.model.ProjectRollup
 import com.tokenmonitor.app.data.model.StatsResponse
 import com.tokenmonitor.app.data.model.SubscriptionsResponse
 import com.tokenmonitor.app.data.model.SubscriptionsWriteRequest
+import com.tokenmonitor.app.data.model.SystemResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -27,6 +29,11 @@ import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class TokenMonitorApi(
     private val baseUrl: String,
@@ -70,9 +77,43 @@ class TokenMonitorApi(
     }
 
     suspend fun getDevices(): Result<DevicesResponse> = runCatching {
-        httpClient.get("$baseUrl/api/devices") {
+        // Sessions are the bulk of a device record and the Devices page never
+        // renders them; skip them so the payload stays small.
+        httpClient.get("$baseUrl/api/devices?sessions=0") {
             addAuth(this)
         }.bodyAsText().let { json.decodeFromString<DevicesResponse>(it) }
+    }
+
+    suspend fun getSystem(): Result<SystemResponse> = runCatching {
+        httpClient.get("$baseUrl/api/system") {
+            addAuth(this)
+        }.bodyAsText().let { json.decodeFromString<SystemResponse>(it) }
+    }
+
+    suspend fun getAllTimeProjects(deviceId: String): Result<Map<String, ProjectRollup>> = runCatching {
+        val encodedId = java.net.URLEncoder.encode(deviceId, "UTF-8")
+        val indexText = httpClient.get("$baseUrl/api/all-time-projects?deviceId=$encodedId") {
+            addAuth(this)
+        }.bodyAsText()
+        val index = json.parseToJsonElement(indexText).jsonObject
+        val revision = index["revision"]?.jsonPrimitive?.contentOrNull
+            ?: throw IllegalStateException("missing projects revision")
+        val pageCount = index["pageCount"]?.jsonPrimitive?.intOrNull ?: 0
+        val encodedRevision = java.net.URLEncoder.encode(revision, "UTF-8")
+        val projects = mutableMapOf<String, ProjectRollup>()
+        for (page in 0 until pageCount) {
+            val pageText = httpClient.get(
+                "$baseUrl/api/all-time-projects?deviceId=$encodedId&revision=$encodedRevision&page=$page"
+            ) { addAuth(this) }.bodyAsText()
+            val rows = json.parseToJsonElement(pageText).jsonObject["rows"]?.jsonArray ?: continue
+            rows.forEach { row ->
+                val pair = row.jsonArray
+                val key = pair.getOrNull(0)?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val value = pair.getOrNull(1) ?: return@forEach
+                projects[key] = json.decodeFromJsonElement(ProjectRollup.serializer(), value)
+            }
+        }
+        projects
     }
 
     suspend fun getHistory(): Result<HistoryResponse> = runCatching {
@@ -94,10 +135,20 @@ class TokenMonitorApi(
     }
 
     suspend fun putSubscriptions(request: SubscriptionsWriteRequest): Result<SubscriptionsResponse> = runCatching {
-        val response = httpClient.put("$baseUrl/api/subscriptions") {
+        // Current Hubs refuse the v1 write route (HTTP 426) because a v1 writer
+        // would strip v2 fields it does not know about. Older Hubs only know
+        // the v1 route and answer 404 to v2, so fall back there.
+        var response = httpClient.put("$baseUrl/api/v2/subscriptions") {
             addAuth(this)
             contentType(ContentType.Application.Json)
             setBody(request)
+        }
+        if (response.status.value == 404) {
+            response = httpClient.put("$baseUrl/api/subscriptions") {
+                addAuth(this)
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
         }
         val text = response.bodyAsText()
         if (response.status.value == 409) throw SubscriptionConflictException()
@@ -121,9 +172,10 @@ class TokenMonitorApi(
             httpClient.prepareRequest("$baseUrl/api/stats/stream") {
                 method = HttpMethod.Get
                 addAuth(this)
-                // v2 lets the hub send lightweight freshness frames instead of a
-                // full stats snapshot for timestamp-only ingests.
-                header("x-token-monitor-stream", "2")
+                // v3 lets the hub send lightweight freshness frames instead of a
+                // full stats snapshot for timestamp-only ingests. Older hubs
+                // ignore the header and keep sending complete stats frames.
+                header("x-token-monitor-stream", "3")
                 header("Accept", "text/event-stream")
             }.execute { response ->
                 val channel = response.bodyAsChannel()

@@ -15,6 +15,8 @@
     <string name="setup_error_url_required">Please enter a hub URL</string>
     <string name="setup_error_connection_failed">Connection failed: %s</string>
     <string name="setup_footer">Enter the URL of your Token Monitor hub and the shared secret to start monitoring.</string>
+    <string name="setup_manage_api_keys">Manage API Keys</string>
+    <string name="action_back">Back</string>
 
     <!-- Dashboard tabs -->
     <string name="tab_overview">Overview</string>
@@ -144,7 +146,9 @@
     <string name="apikeys_copied">Copied!</string>
     <string name="apikeys_copy_desc">Copy</string>
     <string name="apikeys_delete_desc">Delete</string>
+    <string name="apikeys_edit_desc">Edit</string>
     <string name="apikeys_add_title">Add API Key</string>
+    <string name="apikeys_edit_title">Edit API Key</string>
     <string name="apikeys_platform_label">Platform</string>
     <string name="apikeys_name_label">Name</string>
     <string name="apikeys_key_label">API Key</string>
@@ -158,6 +162,7 @@
     <string name="apikeys_cancel">Cancel</string>
     <string name="apikeys_delete_btn">Delete</string>
     <string name="apikeys_add_btn">Add</string>
+    <string name="apikeys_save_btn">Save</string>
     <!-- Quota (extended) -->
     <string name="period_week">This Week</string>
     <string name="quota_used_left_format">Used %1$.0f%% · %2$.0f%% left</string>
@@ -364,4 +369,55 @@
     <string name="apikeys_action_search">Search</string>
     <string name="apikeys_action_add">Add key</string>
     <string name="apikeys_actions_open">Key actions</string>
+    <!-- Hub deployment -->
+    <string name="overview_hub_deployment_label">Deployment</string>
+    <string name="overview_deployment_app">Built-in Hub</string>
+    <string name="overview_deployment_standalone">Standalone Hub</string>
+    <!-- Relative time for future resets and expiries -->
+    <string name="time_in_soon">in &lt;1m</string>
+    <string name="time_in_minutes">in %dm</string>
+    <string name="time_in_hours_minutes">in %1$dh %2$dm</string>
+    <string name="time_in_days_hours">in %1$dd %2$dh</string>
+    <!-- Overview metrics -->
+    <string name="overview_cache_hit_format">Cache hit %.0f%%</string>
+    <string name="overview_speed_format">%.1f tok/s</string>
+    <!-- Devices system monitor -->
+    <string name="devices_kind_label">Hardware</string>
+    <string name="devices_system_title">System</string>
+    <string name="devices_system_cpu">CPU</string>
+    <string name="devices_system_percent_format">%.0f%%</string>
+    <string name="devices_system_ram">Memory</string>
+    <string name="devices_system_ram_format">%1$s / %2$s (%3$.0f%%)</string>
+    <string name="devices_system_gpu">GPU</string>
+    <string name="devices_system_network">Network</string>
+    <string name="devices_system_network_format">↓ %1$s · ↑ %2$s</string>
+    <string name="devices_system_disk">Disk</string>
+    <string name="devices_system_disk_format">Read %1$s · Write %2$s</string>
+    <string name="devices_system_age_format">Measured %ds ago</string>
+    <!-- Sessions (search and new fields) -->
+    <string name="sessions_search_hint">Search sessions…</string>
+    <string name="sessions_filter_all_tools">All tools</string>
+    <string name="sessions_no_results">No matching sessions</string>
+    <string name="sessions_metric_effort_format">Effort %s</string>
+    <string name="sessions_metric_cache_left_format">Cache ~%dm</string>
+    <string name="sessions_subagents_count_format">%d subagents</string>
+    <string name="session_prompt_cache_remaining_format">~%d min left</string>
+    <string name="session_latest_model">Latest Model</string>
+    <string name="session_reasoning_effort">Reasoning Effort</string>
+    <string name="session_model_components_title">Model Token Split</string>
+    <string name="session_model_components_format">In %1$s · Out %2$s · Cache R %3$s · Cache W %4$s</string>
+    <!-- Trends (additional) -->
+    <string name="trends_range_90d">90D</string>
+    <string name="trends_range_1y">1Y</string>
+    <string name="trends_active_days_partial_format">%d+</string>
+    <string name="trends_metric_tokens">Tokens</string>
+    <string name="trends_metric_cost">Cost</string>
+    <string name="trends_daily_ledger">Daily Breakdown</string>
+    <string name="trends_tokens_count_format">%s tokens</string>
+    <string name="trends_day_mon">Mon</string>
+    <string name="trends_day_wed">Wed</string>
+    <string name="trends_day_fri">Fri</string>
+    <!-- Subscriptions v2 -->
+    <string name="subscriptions_topup_credit_format">Credit %s</string>
+    <string name="subscriptions_periods_title">Plan History</string>
 </resources>

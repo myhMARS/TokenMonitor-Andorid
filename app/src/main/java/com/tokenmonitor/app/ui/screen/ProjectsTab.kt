@@ -45,7 +45,8 @@ fun ProjectsTab(
     today: UsagePeriod?,
     month: UsagePeriod?,
     allTime: UsagePeriod?,
-    projectsIncomplete: Boolean = false
+    projectsIncomplete: Boolean = false,
+    projectPages: Map<String, ProjectRollup> = emptyMap()
 ) {
     var selected by remember { mutableIntStateOf(2) }
     val period = when (selected) {
@@ -53,7 +54,12 @@ fun ProjectsTab(
         1 -> month
         else -> allTime
     }
-    val projects = period?.projects.orEmpty()
+    val inlineProjects = period?.projects.orEmpty()
+    val projects = if (selected == 2 && projectPages.isNotEmpty()) {
+        mergeProjectMaps(inlineProjects, projectPages)
+    } else {
+        inlineProjects
+    }
     val totalTokens = period?.totalTokens ?: 0L
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -253,3 +259,33 @@ private fun ProjectCard(project: ProjectRollup, fallbackLabel: String, totalToke
 
 
 private fun projectFormatCost(value: Double): String = "$" + String.format(Locale.US, "%.2f", value)
+
+private fun mergeProjectMaps(
+    inline: Map<String, ProjectRollup>,
+    pages: Map<String, ProjectRollup>
+): Map<String, ProjectRollup> {
+    val merged = mutableMapOf<String, ProjectRollup>()
+    inline.forEach { (key, value) -> merged[key] = value }
+    pages.forEach { (key, value) ->
+        val existing = merged[key]
+        merged[key] = if (existing == null) {
+            value
+        } else {
+            val clients = mutableMapOf<String, Long>()
+            existing.clients.orEmpty().forEach { (k, v) -> clients[k] = (clients[k] ?: 0L) + v }
+            value.clients.orEmpty().forEach { (k, v) -> clients[k] = (clients[k] ?: 0L) + v }
+            val models = mutableMapOf<String, Long>()
+            existing.models.orEmpty().forEach { (k, v) -> models[k] = (models[k] ?: 0L) + v }
+            value.models.orEmpty().forEach { (k, v) -> models[k] = (models[k] ?: 0L) + v }
+            ProjectRollup(
+                label = existing.label.ifBlank { value.label },
+                tokens = existing.tokens + value.tokens,
+                costUsd = existing.costUsd + value.costUsd,
+                clients = clients,
+                models = models,
+                unpricedTokens = existing.unpricedTokens + value.unpricedTokens
+            )
+        }
+    }
+    return merged
+}

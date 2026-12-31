@@ -1,9 +1,12 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.tokenmonitor.app.ui.screen
 
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -32,13 +35,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -53,9 +60,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
@@ -113,6 +122,13 @@ private val validationClient by lazy {
 }
 
 private data class PendingKeyDelete(
+    val platform: String,
+    val index: Int,
+    val name: String,
+    val key: String
+)
+
+private data class PendingKeyEdit(
     val platform: String,
     val index: Int,
     val name: String,
@@ -184,6 +200,7 @@ fun ApiKeysTab(keyAction: String? = null, onKeyActionHandled: () -> Unit = {}, i
     }
     var searchQuery by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingKey by remember { mutableStateOf<PendingKeyEdit?>(null) }
     var showDeleteConfirm by remember { mutableStateOf<PendingKeyDelete?>(null) }
     var expandedPlatforms by remember { mutableStateOf(data.platforms.keys) }
     var showImportConfirm by remember { mutableStateOf<String?>(null) }
@@ -521,6 +538,11 @@ fun ApiKeysTab(keyAction: String? = null, onKeyActionHandled: () -> Unit = {}, i
                                             Icon(Icons.Default.ContentCopy, stringResource(R.string.apikeys_copy_desc), modifier = Modifier.size(16.dp))
                                         }
                                         IconButton(onClick = {
+                                            editingKey = PendingKeyEdit(platform, entryIndex, entry.name, entry.key)
+                                        }, modifier = Modifier.size(32.dp)) {
+                                            Icon(Icons.Default.Edit, stringResource(R.string.apikeys_edit_desc), modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = {
                                             showDeleteConfirm = PendingKeyDelete(platform, entryIndex, entry.name, entry.key)
                                         }, modifier = Modifier.size(32.dp)) {
                                             Icon(Icons.Default.Delete, stringResource(R.string.apikeys_delete_desc), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
@@ -627,23 +649,37 @@ fun ApiKeysTab(keyAction: String? = null, onKeyActionHandled: () -> Unit = {}, i
         }
     }
 
-    // Add dialog
-    if (showAddDialog) {
-        var addPlatform by remember { mutableStateOf(knownPlatforms[0]) }
-        var addName by remember { mutableStateOf("") }
-        var addKey by remember { mutableStateOf("") }
+    // Add / edit dialog
+    if (showAddDialog || editingKey != null) {
+        val editing = editingKey
+        var addPlatform by remember(editing) { mutableStateOf(knownPlatforms[0]) }
+        var addName by remember(editing) { mutableStateOf(editing?.name ?: "") }
+        var addKey by remember(editing) { mutableStateOf(editing?.key ?: "") }
         var keyValid by remember { mutableStateOf(true) }
         var platformDropdown by remember { mutableStateOf(false) }
         var isCustomPlatform by remember { mutableStateOf(false) }
         var customPlatform by remember { mutableStateOf("") }
 
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text(stringResource(R.string.apikeys_add_title)) },
+            onDismissRequest = { showAddDialog = false; editingKey = null },
+            title = {
+                Text(stringResource(if (editing == null) R.string.apikeys_add_title else R.string.apikeys_edit_title))
+            },
             text = {
                 Column {
                     // Platform dropdown / custom input
-                    if (isCustomPlatform) {
+                    if (editing != null) {
+                        // Platform stays fixed while editing: changing it would
+                        // mean moving the entry to another platform group.
+                        OutlinedTextField(
+                            value = toolLabel(editing.platform),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(stringResource(R.string.apikeys_platform_label)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (isCustomPlatform) {
                         OutlinedTextField(customPlatform, { customPlatform = it }, label = { Text(stringResource(R.string.apikeys_platform_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         TextButton(onClick = { isCustomPlatform = false }) { Text("← Select from list") }
                     } else {
@@ -677,27 +713,125 @@ fun ApiKeysTab(keyAction: String? = null, onKeyActionHandled: () -> Unit = {}, i
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val platformId = if (isCustomPlatform) customPlatform.lowercase().replace(" ", "") else addPlatform.id
+                    val platformId = when {
+                        editing != null -> editing.platform
+                        isCustomPlatform -> customPlatform.lowercase().replace(" ", "")
+                        else -> addPlatform.id
+                    }
                     if (platformId.isBlank() || addName.isBlank() || addKey.length < 8) return@TextButton
                     val updated = data.platforms.toMutableMap()
-                    val existing = updated[platformId]
-                    val entry = ApiKeyEntry(name = addName, created_at = LocalDate.now().toString(), key = addKey)
-                    updated[platformId] = if (existing != null) PlatformKeys(existing.keys + entry) else PlatformKeys(listOf(entry))
-                    persist(PlatformsData(updated))
-                    expandedPlatforms = expandedPlatforms + platformId
-                    showAddDialog = false
-                    // Check the new key immediately so the row shows a result
-                    // without waiting for the next session's batch validation.
-                    knownPlatforms.find { it.id == platformId.lowercase() }
-                        ?.takeIf { it.validationUrl.isNotEmpty() }
-                        ?.let { pDef ->
-                            scope.launch {
-                                validateKeySuspend(pDef, entry.key, entry.name, force = true)
-                            }
+                    if (editing != null) {
+                        val current = updated[editing.platform] ?: return@TextButton
+                        val keys = current.keys.toMutableList()
+                        // Entries can share a name; find exactly the clicked one,
+                        // falling back to the stored key if the list moved.
+                        val index = if (editing.index in keys.indices && keys[editing.index].key == editing.key) {
+                            editing.index
+                        } else {
+                            keys.indexOfFirst { it.key == editing.key && it.name == editing.name }
                         }
-                }) { Text(stringResource(R.string.apikeys_add_btn)) }
+                        if (index < 0) return@TextButton
+                        val previous = keys[index]
+                        keys[index] = previous.copy(name = addName, key = addKey)
+                        updated[editing.platform] = PlatformKeys(keys)
+                        if (previous.key != addKey) {
+                            // The old check no longer describes this key.
+                            val oldTag = "${editing.platform}:${previous.key.take(16)}"
+                            persistedResults.remove(oldTag)
+                            persistedValidating.remove(oldTag)
+                            validationVersion++
+                        }
+                        persist(PlatformsData(updated))
+                        editingKey = null
+                        if (previous.key != addKey) {
+                            knownPlatforms.find { it.id == editing.platform.lowercase() }
+                                ?.takeIf { it.validationUrl.isNotEmpty() }
+                                ?.let { pDef ->
+                                    scope.launch {
+                                        validateKeySuspend(pDef, addKey, addName, force = true)
+                                    }
+                                }
+                        }
+                    } else {
+                        val existing = updated[platformId]
+                        val entry = ApiKeyEntry(name = addName, created_at = LocalDate.now().toString(), key = addKey)
+                        updated[platformId] = if (existing != null) PlatformKeys(existing.keys + entry) else PlatformKeys(listOf(entry))
+                        persist(PlatformsData(updated))
+                        expandedPlatforms = expandedPlatforms + platformId
+                        showAddDialog = false
+                        // Check the new key immediately so the row shows a result
+                        // without waiting for the next session's batch validation.
+                        knownPlatforms.find { it.id == platformId.lowercase() }
+                            ?.takeIf { it.validationUrl.isNotEmpty() }
+                            ?.let { pDef ->
+                                scope.launch {
+                                    validateKeySuspend(pDef, entry.key, entry.name, force = true)
+                                }
+                            }
+                    }
+                }) {
+                    Text(stringResource(if (editing == null) R.string.apikeys_add_btn else R.string.apikeys_save_btn))
+                }
             },
-            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.apikeys_cancel)) } }
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false; editingKey = null }) {
+                    Text(stringResource(R.string.apikeys_cancel))
+                }
+            }
         )
+    }
+}
+
+/**
+ * Standalone API key manager reachable from the setup screen, so keys stay
+ * accessible even when the hub is offline or not yet configured.
+ */
+@Composable
+fun ApiKeysManagerScreen(
+    onBack: () -> Unit,
+    importedData: String? = null,
+    onImportRequest: (() -> Unit)? = null,
+    onExportData: ((String) -> Unit)? = null
+) {
+    var keyAction by remember { mutableStateOf<String?>(null) }
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.apikeys_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back)
+                        )
+                    }
+                },
+                actions = {
+                    if (onImportRequest != null) {
+                        IconButton(onClick = onImportRequest) {
+                            Icon(Icons.Default.FileOpen, contentDescription = stringResource(R.string.apikeys_import_desc))
+                        }
+                    }
+                    if (onExportData != null) {
+                        IconButton(onClick = {
+                            keyAction = "export"
+                        }) {
+                            Icon(Icons.Default.SaveAlt, contentDescription = stringResource(R.string.apikeys_export_desc))
+                        }
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding)) {
+            ApiKeysTab(
+                keyAction = keyAction,
+                onKeyActionHandled = { keyAction = null },
+                importedData = importedData,
+                onExportData = onExportData
+            )
+        }
     }
 }
